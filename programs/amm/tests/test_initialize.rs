@@ -20,7 +20,11 @@ fn test_initialize() {
     let instruction = Instruction::new_with_bytes(
         program_id,
         &amm::instruction::Initialize {}.data(),
-        amm::accounts::Initialize {}.to_account_metas(None),
+        amm::accounts::InitializePool {
+            pool_state: pool_key,
+            signer: user.pubkey(),
+            system_program: solana_program::system_program::id(),
+        }.to_account_metas(None),
     );
 
     let blockhash = svm.latest_blockhash();

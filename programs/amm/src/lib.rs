@@ -15,7 +15,7 @@ declare_id!("EMAiaRobF5d2Q6uqj3i5gk3SfKrWzb8EKBePVrBuLWn3");
 pub mod amm {
     use super::*;
 
-    pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
-        initialize::handler(ctx)
+    pub fn initialize(ctx: Context<InitializePool>) -> Result<()> {
+        initialize_pool(ctx)
     }
 }
