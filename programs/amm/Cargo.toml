@@ -14,7 +14,7 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
@@ -34,3 +34,6 @@ solana-keypair = "3.0.1"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+#In Anchor 0.30+, any dependencies (like  anchor-spl ) that define structures included in the IDL must have their corresponding  idl-build  feature enabled.
+# • Fix: Added  "anchor-spl/idl-build"  to the  idl-build  feature list in Cargo.toml.

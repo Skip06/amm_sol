@@ -16,6 +16,7 @@ pub struct InitializePool<'info> {
     
     // pool authority pda can exist with out a acc (without init(that means no payer)) as its a pda does not store anything . 
     // it just signs for the cpi of token vaults and is authority of 2 vaults so 
+    /// CHECK: This is safe because it is a PDA used as the authority for the vault and LP mint, and is verified by seeds constraints
     #[account(
         seeds = [AUTHORITY_SEED, pool_state.key().as_ref()],
         bump

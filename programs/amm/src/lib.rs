@@ -18,4 +18,8 @@ pub mod amm {
     pub fn initialize(ctx: Context<InitializePool>) -> Result<()> {
         initialize_pool(ctx)
     }
+
+    pub fn add_liquidity(ctx: Context<AddLiquidity>, amount_a: u64, amount_b: u64) -> Result<()>{
+        add_liquidity_handle(ctx, amount_a, amount_b)
+    }
 }
