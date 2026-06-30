@@ -6,4 +6,6 @@ pub enum ErrorCode {
     CustomError,
     #[msg("Token A mint must be less than Token B mint")]
     InvalidTokenOrder,
+    #[msg("Slippage limit exceeded")]
+    SlippageExceeded,
 }
