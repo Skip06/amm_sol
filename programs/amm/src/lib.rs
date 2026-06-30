@@ -22,4 +22,8 @@ pub mod amm {
     pub fn add_liquidity(ctx: Context<AddLiquidity>, amount_a: u64, amount_b: u64, min_lp_out: u64) -> Result<()>{
         add_liquidity_handle(ctx, amount_a, amount_b, min_lp_out)
     }
+
+    pub fn remove_liquidity(ctx: Context<RemoveLiquidity>, lp_coming: u64) -> Result<()>{
+        remove_liquidity_handle(ctx, lp_coming)
+    }
 }
