@@ -98,5 +98,41 @@ pub fn remove_liquidity_handle(ctx: Context<RemoveLiquidity>, lp_coming: u64) ->
     
     burn(cpi_ctx, lp_coming)?;
 
+
+    //calculated money should go : vaults -> users ata.
+    // for that auth is pool_pda_auth and it will sign by signer's seeds. (token prog cpi)
+
+    let transfer_accounts = TransferChecked { 
+        from: ctx.accounts.token_a_vault.to_account_info(),
+        mint:  ctx.accounts.token_a_mint.to_account_info(),
+        to: ctx.accounts.user_token_a.to_account_info() ,
+        authority: ctx.accounts.pool_authority_pda.to_account_info(),
+        };
+    
+    // signerseeds will sign 
+    let pool_key = ctx.accounts.pool_state.key();
+    let bump = ctx.accounts.pool_state.pool_authority_pda_bump;
+    let signer_seeds = &[ // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
+        AUTHORITY_SEED, pool_key.as_ref(),&[bump]
+    ];
+    
+    let cpi_prog = ctx.accounts.token_program.key();
+    let cpi_ctx = CpiContext::new(cpi_prog, transfer_accounts);
+    let decimals = ctx.accounts.token_a_mint.decimals;
+    transfer_checked(cpi_ctx.with_signer(&[signer_seeds]), amount_a, decimals)?;
+
+    // sending back the token b
+    let transfer_accounts = TransferChecked { 
+        from: ctx.accounts.token_b_vault.to_account_info(),
+        mint:  ctx.accounts.token_b_mint.to_account_info(),
+        to: ctx.accounts.user_token_b.to_account_info() ,
+        authority: ctx.accounts.pool_authority_pda.to_account_info(),
+        };
+    
+    let cpi_prog = ctx.accounts.token_program.key();
+    let cpi_ctx = CpiContext::new(cpi_prog, transfer_accounts);
+    let decimals = ctx.accounts.token_b_mint.decimals;
+    transfer_checked(cpi_ctx.with_signer(&[signer_seeds]), amount_b, decimals)?; // same signer seeds
+
     Ok(())
 }
