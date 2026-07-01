@@ -26,4 +26,8 @@ pub mod amm {
     pub fn remove_liquidity(ctx: Context<RemoveLiquidity>, lp_coming: u64) -> Result<()>{
         remove_liquidity_handle(ctx, lp_coming)
     }
+
+    pub fn swap(ctx: Context<Swap>, amount_in:u64, min_out: u64, is_a_to_b: bool ) -> Result<()>{
+        swap_handle(ctx, amount_in, min_out, is_a_to_b) 
+    }
 }

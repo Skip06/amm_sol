@@ -2,6 +2,7 @@ use anchor_lang::prelude::*;
 use crate::state::PoolState;
 use crate::constants::*;
 use anchor_spl::{token::{ Mint, Token, TokenAccount, TransferChecked, transfer_checked, Burn, burn}};
+use crate::error::ErrorCode;
 
 #[derive(Accounts)]
 pub struct Swap<'info>{
@@ -74,20 +75,83 @@ pub struct Swap<'info>{
 // (100+9.97) y = 10000 but user receives (100 - y) => simplify => (100 * 9.97)/100+9.97 : num 100 is res_out den 100 is res_in
 
 
-pub fn swap_handle(ctx: Context<Swap>, amount_a: u64) -> Result<()>{
+pub fn swap_handle(ctx: Context<Swap>, amount_in: u64, min_out: u64, is_a_to_b: bool) -> Result<()>{
 
-    // user sent token a to vault a and expecting token b in his tokenb acc
-    let transfer_ix = TransferChecked{
-        from: ctx.accounts.user_token_a.to_account_info(),
-        mint: ctx.accounts.token_a_mint.to_account_info(),
-        to: ctx.accounts.token_a_vault.to_account_info(),
-        authority: ctx.accounts.signer.to_account_info(),
+    //calulated the amount out 
+    let reserve_a = ctx.accounts.token_a_vault.amount;
+    let reserve_b = ctx.accounts.token_b_vault.amount;
+    
+    let (reserve_in, reserve_out) = if is_a_to_b {
+        (reserve_a, reserve_b)
+    } else {
+        (reserve_b, reserve_a)
     };
 
-    let cpi_program = ctx.accounts.token_program.key();
-    let cpi_ctx = CpiContext::new(cpi_program, transfer_ix);
-    let decimals = ctx.accounts.token_a_mint.decimals;
-    transfer_checked(cpi_ctx, amount_a, decimals)?;
+    // using u128 for math so it doesn't overflow and crash
+    let amount_in_fee  = (amount_in as u128) * 997 / 1000;
+    let amount_out = ((reserve_out as u128 * amount_in_fee) / (reserve_in as u128 + amount_in_fee)) as u64;
+
+    require!(amount_out >= min_out,ErrorCode::SlippageExceeded); //slippage protection
+
+    if is_a_to_b {
+        // user sent token a to vault a and expecting token b in his tokenb acc
+        let transfer_ix = TransferChecked{
+            from: ctx.accounts.user_token_a.to_account_info(),
+            mint: ctx.accounts.token_a_mint.to_account_info(),
+            to: ctx.accounts.token_a_vault.to_account_info(),
+            authority: ctx.accounts.signer.to_account_info(),
+        };
+        let cpi_program = ctx.accounts.token_program.key();
+        let cpi_ctx = CpiContext::new(cpi_program, transfer_ix);
+        let decimals = ctx.accounts.token_a_mint.decimals;
+        transfer_checked(cpi_ctx, amount_in, decimals)?;
+
+        //sent the amount from vault to user's ata. 
+        let transfer_accounts = TransferChecked { 
+            from: ctx.accounts.token_b_vault.to_account_info(),
+            mint:  ctx.accounts.token_b_mint.to_account_info(),
+            to: ctx.accounts.user_token_b.to_account_info() ,
+            authority: ctx.accounts.pool_authority_pda.to_account_info(),
+            };
+        let pool_key = ctx.accounts.pool_state.key();
+        let bump = ctx.accounts.pool_state.pool_authority_pda_bump;
+        let signer_seeds = &[ // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
+            AUTHORITY_SEED, pool_key.as_ref(),&[bump]
+        ];
+        let cpi_prog = ctx.accounts.token_program.key();
+        let cpi_ctx = CpiContext::new(cpi_prog, transfer_accounts);
+        let decimals = ctx.accounts.token_b_mint.decimals;
+        transfer_checked(cpi_ctx.with_signer(&[signer_seeds]), amount_out, decimals)?; 
+    } else {
+        // user sent token b to vault b and expecting token a in his token a acc
+        let transfer_ix = TransferChecked{
+            from: ctx.accounts.user_token_b.to_account_info(),
+            mint: ctx.accounts.token_b_mint.to_account_info(),
+            to: ctx.accounts.token_b_vault.to_account_info(),
+            authority: ctx.accounts.signer.to_account_info(),
+        };
+        let cpi_program = ctx.accounts.token_program.key();
+        let cpi_ctx = CpiContext::new(cpi_program, transfer_ix);
+        let decimals = ctx.accounts.token_b_mint.decimals;
+        transfer_checked(cpi_ctx, amount_in, decimals)?;
+
+        //sent the amount from vault to user's ata. 
+        let transfer_accounts = TransferChecked { 
+            from: ctx.accounts.token_a_vault.to_account_info(),
+            mint:  ctx.accounts.token_a_mint.to_account_info(),
+            to: ctx.accounts.user_token_a.to_account_info() ,
+            authority: ctx.accounts.pool_authority_pda.to_account_info(),
+            };
+        let pool_key = ctx.accounts.pool_state.key();
+        let bump = ctx.accounts.pool_state.pool_authority_pda_bump;
+        let signer_seeds = &[ // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
+            AUTHORITY_SEED, pool_key.as_ref(),&[bump]
+        ];
+        let cpi_prog = ctx.accounts.token_program.key();
+        let cpi_ctx = CpiContext::new(cpi_prog, transfer_accounts);
+        let decimals = ctx.accounts.token_a_mint.decimals;
+        transfer_checked(cpi_ctx.with_signer(&[signer_seeds]), amount_out, decimals)?; 
+    }
 
     Ok(())
 }
