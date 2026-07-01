@@ -30,13 +30,17 @@ pub struct Swap<'info>{
         mut,
         seeds = [VAULT_A_SEED, pool_state.key().as_ref()],
         bump,
+        token::mint = token_a_mint,
+        token::authority = pool_authority_pda,
     )]
     pub token_a_vault: Account<'info, TokenAccount>,
 
     #[account(
         mut,
         seeds = [VAULT_B_SEED, pool_state.key().as_ref()],
-        bump,  //not in struct so will recompute. 
+        bump,
+        token::mint = token_b_mint,
+        token::authority = pool_authority_pda,
     )]
     pub token_b_vault: Account<'info, TokenAccount>,
 
@@ -44,6 +48,7 @@ pub struct Swap<'info>{
         mut,
         seeds = [LP_MINT_SEED, pool_state.key().as_ref()],
         bump = pool_state.lp_mint_bump,
+        mint::authority = pool_authority_pda,
     )]
     pub lp_mint: Account<'info, Mint>,
 
@@ -77,6 +82,8 @@ pub struct Swap<'info>{
 
 pub fn swap_handle(ctx: Context<Swap>, amount_in: u64, min_out: u64, is_a_to_b: bool) -> Result<()>{
 
+    require!(amount_in > 0,ErrorCode::ZeroAmount);
+    
     //calulated the amount out 
     let reserve_a = ctx.accounts.token_a_vault.amount;
     let reserve_b = ctx.accounts.token_b_vault.amount;
@@ -87,9 +94,9 @@ pub fn swap_handle(ctx: Context<Swap>, amount_in: u64, min_out: u64, is_a_to_b: 
         (reserve_b, reserve_a)
     };
 
-    // using u128 for math so it doesn't overflow and crash
-    let amount_in_fee  = (amount_in as u128) * 997 / 1000;
-    let amount_out = ((reserve_out as u128 * amount_in_fee) / (reserve_in as u128 + amount_in_fee)) as u64;
+    let amount_out = crate::math::calculate_swap_amount_out(
+        amount_in, reserve_in, reserve_out
+    )?;
 
     require!(amount_out >= min_out,ErrorCode::SlippageExceeded); //slippage protection
 

@@ -37,6 +37,8 @@ pub struct AddLiquidity<'info>{
         mut,
         seeds = [VAULT_A_SEED, pool_state.key().as_ref()],
         bump,
+        token::mint = token_a_mint,
+        token::authority = pool_authority_pda,
     )]
     pub token_a_vault: Account<'info, TokenAccount>,
 
@@ -44,6 +46,8 @@ pub struct AddLiquidity<'info>{
         mut,
         seeds = [VAULT_B_SEED, pool_state.key().as_ref()],
         bump,  //not in struct so will recompute. 
+        token::mint = token_b_mint,
+        token::authority = pool_authority_pda,
     )]
     pub token_b_vault: Account<'info, TokenAccount>,
 
@@ -51,6 +55,7 @@ pub struct AddLiquidity<'info>{
         mut,
         seeds = [LP_MINT_SEED, pool_state.key().as_ref()],
         bump = pool_state.lp_mint_bump,
+        mint::authority = pool_authority_pda,
     )]
     pub lp_mint: Account<'info, Mint>,
 
@@ -109,18 +114,12 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
 
     // need to calc lp tokens to mint.
     let lp_supply = ctx.accounts.lp_mint.supply;
-    let lp_to_mint = if lp_supply == 0 { // first liq will do the sqroot(x * y) logic
-        (amount_a * amount_b) .isqrt()       
-    }
-    else{
-        let reserve_a = ctx.accounts.token_a_vault.amount;
-        let reserve_b = ctx.accounts.token_b_vault.amount;
-        
-        let share_a = amount_a * lp_supply / reserve_a;
-        let share_b =amount_b * lp_supply / reserve_b;
-        
-        std::cmp::min(share_a, share_b)
-    };
+    let reserve_a = ctx.accounts.token_a_vault.amount;
+    let reserve_b = ctx.accounts.token_b_vault.amount;
+
+    let lp_to_mint = crate::math::calculate_lp_tokens_to_mint(
+        amount_a, amount_b, reserve_a, reserve_b, lp_supply
+    )?;
     // Slippage protection check
     require!(lp_to_mint >= min_lp_out, ErrorCode::SlippageExceeded);
 

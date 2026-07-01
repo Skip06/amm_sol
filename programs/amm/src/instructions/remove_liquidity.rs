@@ -4,7 +4,7 @@
 // 3.token b : vault-b -> user's token b ata (cpi to token prog)(pool pda auht) HOE MUCH
 // 
 use anchor_lang::prelude::*;
-use crate::state::PoolState;
+use crate::{error::ErrorCode, state::PoolState};
 use crate::constants::*;
 use anchor_spl::{token::{ Mint, Token, TokenAccount, TransferChecked, transfer_checked, Burn, burn}};
 
@@ -34,13 +34,17 @@ pub struct RemoveLiquidity<'info>{
         mut,
         seeds = [VAULT_A_SEED, pool_state.key().as_ref()],
         bump,
+        token::mint = token_a_mint,
+        token::authority = pool_authority_pda,
     )]
     pub token_a_vault: Account<'info, TokenAccount>,
 
     #[account(
         mut,
         seeds = [VAULT_B_SEED, pool_state.key().as_ref()],
-        bump,  //not in struct so will recompute. 
+        bump,
+        token::mint = token_b_mint,
+        token::authority = pool_authority_pda,
     )]
     pub token_b_vault: Account<'info, TokenAccount>,
 
@@ -48,6 +52,7 @@ pub struct RemoveLiquidity<'info>{
         mut,
         seeds = [LP_MINT_SEED, pool_state.key().as_ref()],
         bump = pool_state.lp_mint_bump,
+        mint::authority = pool_authority_pda,
     )]
     pub lp_mint: Account<'info, Mint>,
 
@@ -79,13 +84,15 @@ pub struct RemoveLiquidity<'info>{
 
 pub fn remove_liquidity_handle(ctx: Context<RemoveLiquidity>, lp_coming: u64) -> Result<()>{
 
+    require!(lp_coming > 0,ErrorCode::ZeroAmount);
+
     //del l /L = del a / A = del b/ B (const pool) need to find del a and del b ohter given
     let lp_supply = ctx.accounts.lp_mint.supply;
     let reserve_a = ctx.accounts.token_a_vault.amount;
     let reserve_b = ctx.accounts.token_b_vault.amount;
 
-    let amount_a = lp_coming * reserve_a / lp_supply;
-    let amount_b = lp_coming * reserve_b / lp_supply;
+    let amount_a = lp_coming.checked_mul(reserve_a).ok_or(ErrorCode::Overflow)?.checked_div(lp_supply).unwrap();
+    let amount_b = lp_coming.checked_mul(reserve_b).ok_or(ErrorCode::Overflow)?.checked_div(lp_supply).unwrap();
 
     let burn_accounts = Burn{
         mint: ctx.accounts.lp_mint.to_account_info(),
