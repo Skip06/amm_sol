@@ -1,0 +1,189 @@
+# Solana AMM — Automated Market Maker
+
+A constant-product AMM (like Uniswap v2) built on Solana using the [Anchor](https://www.anchor-lang.com/) framework. Supports permissionless pool creation, liquidity provision, and token swapping entirely on-chain.
+
+![Architecture](./arch.png)
+
+---
+
+## How It Works
+
+The AMM is built around a single core idea: **x \* y = k** (constant-product formula).
+
+- `x` = reserve of Token A in the pool
+- `y` = reserve of Token B in the pool
+- `k` = a constant that must hold before and after every swap
+
+This means as you buy Token A, its price rises because the supply in the pool shrinks, and vice versa — no order book needed.
+
+---
+
+## Architecture
+
+### Key Components
+
+| Component | What it is | Role |
+|---|---|---|
+| **AMM Program** | Stateless on-chain code | Executes logic (swap, liquidity, math). Has no memory of its own. |
+| **Pool State Account** | On-chain account (PDA) | The AMM's memory. Stores mint addresses, vault addresses, bumps. |
+| **Vault A / Vault B** | SPL Token Accounts (PDAs) | Hold the actual token reserves. Locked under Pool Authority PDA. |
+| **Pool Authority PDA** | Program-Derived Address | Program-controlled identity. Signs CPIs via `invoke_signed`. No private key. |
+| **LP Mint** | SPL Mint (PDA) | Minted to LPs on deposit, burned on withdrawal. Represents pool share. |
+| **Math Module** | Pure Rust functions | `calculate_lp_tokens_to_mint`, `calculate_swap_amount_out` |
+
+### Why a PDA for authority?
+
+Programs cannot produce signatures. But the SPL Token Program requires a signer when moving tokens. The solution:
+
+```
+Program proves seeds
+       ↓
+Runtime verifies PDA
+       ↓
+Runtime grants signer privilege
+       ↓
+Token Program accepts authority ✓
+```
+
+The **Pool Authority PDA** is the legal identity the AMM uses to control all vaults and the LP mint — without ever needing a private key.
+
+---
+
+## Instructions
+
+### `initialize`
+Creates a new pool for a token pair.
+
+- Derives and creates: `pool_state`, `pool_authority_pda`, `lp_mint`, `vault_a`, `vault_b`
+- Seeds for `pool_state`: `["pool", token_a_mint, token_b_mint]`
+- Seeds for authority: `["authority", pool_state]`
+- Anyone can call this — pools are permissionless
+
+### `add_liquidity(amount_a, amount_b, min_lp_out)`
+Deposits tokens into the pool and mints LP tokens to the user.
+
+**LP calculation:**
+- **First deposit:** `lp = amount_a * amount_b` (geometric mean)
+- **Subsequent deposits:** `lp = min(amount_a / reserve_a, amount_b / reserve_b) * lp_supply`
+
+Slippage protection via `min_lp_out` — reverts with `SlippageExceeded` if the LP minted is below the minimum.
+
+### `swap(amount_in, min_amount_out, a_to_b)`
+Swaps one token for the other using the constant-product formula with a **0.3% fee**.
+
+```
+effective_in = amount_in * 997 / 1000          // 0.3% fee deducted
+amount_out   = (reserve_out * effective_in) / (reserve_in + effective_in)
+```
+
+Slippage protection via `min_amount_out`.
+
+### `remove_liquidity(lp_amount, min_a_out, min_b_out)`
+Burns LP tokens and returns proportional reserves to the user.
+
+```
+amount_a = (lp_amount / lp_supply) * reserve_a
+amount_b = (lp_amount / lp_supply) * reserve_b
+```
+
+Slippage protection on both sides via `min_a_out` / `min_b_out`.
+
+---
+
+## Account Seeds (PDAs)
+
+```
+pool_state        = ["pool",      token_a_mint, token_b_mint]
+pool_authority    = ["authority", pool_state]
+lp_mint           = ["lp_mint",   pool_state]
+vault_a           = ["vault_a",   pool_state]
+vault_b           = ["vault_b",   pool_state]
+```
+
+---
+
+## Project Structure
+
+```
+programs/amm/src/
+├── lib.rs                  # Anchor entrypoints (declare_id!, #[program])
+├── state.rs                # PoolState account struct
+├── constants.rs            # PDA seeds (POOL_SEED, AUTHORITY_SEED, ...)
+├── math.rs                 # Pure math: LP calculation, swap formula, unit tests
+├── error.rs                # Custom error codes (SlippageExceeded, Overflow, ...)
+├── instructions.rs         # mod declarations
+└── instructions/
+    ├── initialize.rs       # Pool creation
+    ├── add_liquidity.rs    # Deposit + LP mint
+    ├── swap.rs             # Token swap
+    └── remove_liquidity.rs # Withdraw + LP burn
+
+programs/amm/tests/
+├── test_initialize.rs      # Pool init + duplicate init guard
+└── test_add_liquidity.rs   # Deposit + LP verification + slippage guard
+```
+
+---
+
+## Testing
+
+Tests run against [LiteSVM](https://github.com/LiteSVM/litesvm) — a fast, in-process Solana runtime. No validator needed.
+
+```bash
+# Build the program first
+anchor build
+
+# Run all tests
+cargo test
+
+# Run specific test file
+cargo test --test test_initialize
+cargo test --test test_add_liquidity
+```
+
+> **Note:** `spl-token` v8 uses `solana-instruction` v2.x internally, which conflicts with LiteSVM's v3.x. All SPL token instructions in tests are built manually using `Instruction::new_with_bytes` to avoid this.
+
+---
+
+## Math
+
+### Constant Product
+
+```
+x * y = k
+```
+
+### Swap Output (with 0.3% fee)
+
+```
+fee_adjusted_in = amount_in × 997 / 1000
+amount_out = (reserve_out × fee_adjusted_in) / (reserve_in + fee_adjusted_in)
+```
+
+### LP Tokens Minted
+
+```
+# First deposit
+lp = amount_a × amount_b
+
+# Subsequent deposits
+lp = min(
+    amount_a × lp_supply / reserve_a,
+    amount_b × lp_supply / reserve_b
+)
+```
+
+### LP Redemption
+
+```
+redeem_a = lp_amount × reserve_a / lp_supply
+redeem_b = lp_amount × reserve_b / lp_supply
+```
+
+---
+
+## Built With
+
+- [Anchor](https://www.anchor-lang.com/) — Solana smart contract framework
+- [LiteSVM](https://github.com/LiteSVM/litesvm) — Fast in-process Solana test runtime
+- [SPL Token](https://spl.solana.com/token) — Solana's standard token program

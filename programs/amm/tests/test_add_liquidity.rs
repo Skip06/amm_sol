@@ -1,0 +1,287 @@
+use {
+    anchor_lang::{
+        prelude::Pubkey,
+        solana_program::instruction::Instruction,
+        InstructionData, ToAccountMetas,
+    },
+    litesvm::LiteSVM,
+    solana_keypair::Keypair,
+    solana_message::{Message, VersionedMessage},
+    solana_signer::Signer,
+    solana_transaction::versioned::VersionedTransaction,
+};
+
+const SPL_TOKEN: Pubkey = solana_pubkey::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const SYSVAR_RENT: Pubkey = solana_pubkey::pubkey!("SysvarRent111111111111111111111111111111111");
+
+// spl-token v8 uses solana-instruction v2.x, but litesvm needs v3.x — types conflict.
+// So we build all SPL token instructions manually.
+fn init_mint_ix(mint: Pubkey, authority: Pubkey) -> Instruction {
+    let mut data = vec![0u8, 9]; // ix=0 (InitializeMint), decimals=9
+    data.extend_from_slice(authority.as_ref());
+    data.push(0u8);
+    Instruction::new_with_bytes(
+        SPL_TOKEN,
+        &data,
+        vec![
+            anchor_lang::solana_program::instruction::AccountMeta::new(mint, false),
+            anchor_lang::solana_program::instruction::AccountMeta::new_readonly(SYSVAR_RENT, false),
+        ],
+    )
+}
+
+// ix=18 (InitializeAccount3): no rent sysvar needed
+fn init_token_account_ix(account: Pubkey, mint: Pubkey, owner: Pubkey) -> Instruction {
+    let mut data = vec![18u8];
+    data.extend_from_slice(owner.as_ref());
+    Instruction::new_with_bytes(
+        SPL_TOKEN,
+        &data,
+        vec![
+            anchor_lang::solana_program::instruction::AccountMeta::new(account, false),
+            anchor_lang::solana_program::instruction::AccountMeta::new_readonly(mint, false),
+        ],
+    )
+}
+
+// ix=7 (MintTo)
+fn mint_to_ix(mint: Pubkey, to: Pubkey, authority: Pubkey, amount: u64) -> Instruction {
+    let mut data = vec![7u8];
+    data.extend_from_slice(&amount.to_le_bytes());
+    Instruction::new_with_bytes(
+        SPL_TOKEN,
+        &data,
+        vec![
+            anchor_lang::solana_program::instruction::AccountMeta::new(mint, false),
+            anchor_lang::solana_program::instruction::AccountMeta::new(to, false),
+            anchor_lang::solana_program::instruction::AccountMeta::new_readonly(authority, true),
+        ],
+    )
+}
+
+/// Boots LiteSVM, loads the program, creates two token mints, funds the payer.
+fn setup() -> (LiteSVM, Keypair, Pubkey, Pubkey) {
+    let payer = Keypair::new();
+    let mint_a = Keypair::new();
+    let mint_b = Keypair::new();
+    let mut svm = LiteSVM::new();
+
+    svm.add_program(amm::id(), include_bytes!("../../../target/deploy/amm.so")).unwrap();
+    svm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();
+
+    let mint_rent = svm.minimum_balance_for_rent_exemption(82);
+    let ixs = [
+        anchor_lang::solana_program::system_instruction::create_account(
+            &payer.pubkey(), &mint_a.pubkey(), mint_rent, 82, &SPL_TOKEN,
+        ),
+        init_mint_ix(mint_a.pubkey(), payer.pubkey()),
+        anchor_lang::solana_program::system_instruction::create_account(
+            &payer.pubkey(), &mint_b.pubkey(), mint_rent, 82, &SPL_TOKEN,
+        ),
+        init_mint_ix(mint_b.pubkey(), payer.pubkey()),
+    ];
+    let bh = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&ixs, Some(&payer.pubkey()), &bh);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&payer, &mint_a, &mint_b]).unwrap();
+    svm.send_transaction(tx).expect("mint creation failed");
+
+    (svm, payer, mint_a.pubkey(), mint_b.pubkey())
+}
+
+/// Signs and sends a single instruction, then expires the blockhash.
+fn send(svm: &mut LiteSVM, payer: &Keypair, ix: Instruction) -> Result<(), String> {
+    let blockhash = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[ix], Some(&payer.pubkey()), &blockhash);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[payer]).unwrap();
+    let res = svm.send_transaction(tx).map(|_| ()).map_err(|e| e.meta.logs.join("\n"));
+    svm.expire_blockhash();
+    res
+}
+
+fn initialize_ix(payer: &Keypair, mint_a: Pubkey, mint_b: Pubkey) -> Instruction {
+    let program_id = amm::id();
+    let (pool_state, _) = Pubkey::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &program_id);
+    let (pool_auth, _) = Pubkey::find_program_address(&[b"authority", pool_state.as_ref()], &program_id);
+    let (lp_mint, _)   = Pubkey::find_program_address(&[b"lp_mint", pool_state.as_ref()], &program_id);
+    let (vault_a, _)   = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &program_id);
+    let (vault_b, _)   = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &program_id);
+
+    Instruction::new_with_bytes(
+        program_id,
+        &amm::instruction::Initialize {}.data(),
+        amm::accounts::InitializePool {
+            pool_state,
+            pool_authority_pda: pool_auth,
+            token_a_mint:  mint_a,
+            token_b_mint:  mint_b,
+            lp_mint,
+            token_a_vault: vault_a,
+            token_b_vault: vault_b,
+            signer:        payer.pubkey(),
+            token_program: anchor_spl::token::ID,
+            system_program: anchor_lang::solana_program::system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn add_liquidity_ix(
+    payer: &Keypair,
+    mint_a: Pubkey,
+    mint_b: Pubkey,
+    user_token_a: Pubkey,
+    user_token_b: Pubkey,
+    user_lp: Pubkey,
+    amount_a: u64,
+    amount_b: u64,
+) -> Instruction {
+    let program_id = amm::id();
+    let (pool_state, _) = Pubkey::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &program_id);
+    let (pool_auth, _)  = Pubkey::find_program_address(&[b"authority", pool_state.as_ref()], &program_id);
+    let (lp_mint, _)    = Pubkey::find_program_address(&[b"lp_mint", pool_state.as_ref()], &program_id);
+    let (vault_a, _)    = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &program_id);
+    let (vault_b, _)    = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &program_id);
+
+    Instruction::new_with_bytes(
+        program_id,
+        &amm::instruction::AddLiquidity { amount_a, amount_b, min_lp_out: 1 }.data(),
+        amm::accounts::AddLiquidity {
+            signer:            payer.pubkey(),
+            pool_state,
+            token_a_mint:      mint_a,
+            token_b_mint:      mint_b,
+            pool_authority_pda: pool_auth,
+            token_a_vault:     vault_a,
+            token_b_vault:     vault_b,
+            lp_mint,
+            user_lp_mint:      user_lp,
+            user_token_a,
+            user_token_b,
+            token_program:     anchor_spl::token::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+/// Creates a new token account for `owner` holding `mint` tokens and returns its pubkey.
+fn create_token_account(svm: &mut LiteSVM, payer: &Keypair, mint: Pubkey, owner: Pubkey) -> Pubkey {
+    let account = Keypair::new();
+    let rent = svm.minimum_balance_for_rent_exemption(165);
+    let ixs = [
+        anchor_lang::solana_program::system_instruction::create_account(
+            &payer.pubkey(), &account.pubkey(), rent, 165, &SPL_TOKEN,
+        ),
+        init_token_account_ix(account.pubkey(), mint, owner),
+    ];
+    let bh = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&ixs, Some(&payer.pubkey()), &bh);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[payer, &account]).unwrap();
+    svm.send_transaction(tx).expect("create_token_account failed");
+    account.pubkey()
+}
+
+/// Mints `amount` tokens to `to` via the payer (who is mint authority).
+fn mint_tokens(svm: &mut LiteSVM, payer: &Keypair, mint: Pubkey, to: Pubkey, amount: u64) {
+    let ix = mint_to_ix(mint, to, payer.pubkey(), amount);
+    let bh = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[ix], Some(&payer.pubkey()), &bh);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[payer]).unwrap();
+    svm.send_transaction(tx).expect("mint_tokens failed");
+}
+
+/// Reads the raw `amount` field from a token account (offset 64, 8 bytes LE).
+fn read_token_balance(svm: &LiteSVM, account: &Pubkey) -> u64 {
+    let data = svm.get_account(account).expect("token account not found").data;
+    u64::from_le_bytes(data[64..72].try_into().unwrap())
+}
+
+/// Reads the raw `supply` field from a mint account (offset 36, 8 bytes LE).
+fn read_mint_supply(svm: &LiteSVM, mint: &Pubkey) -> u64 {
+    let data = svm.get_account(mint).expect("mint not found").data;
+    u64::from_le_bytes(data[36..44].try_into().unwrap())
+}
+
+// ── Tests ──────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_add_liquidity() {
+    let (mut svm, payer, mint_a, mint_b) = setup();
+
+    // initialize pool
+    send(&mut svm, &payer, initialize_ix(&payer, mint_a, mint_b)).unwrap();
+
+    // derive pool PDAs
+    let (pool_state, _) = Pubkey::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &amm::id());
+    let (vault_a, _)    = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &amm::id());
+    let (vault_b, _)    = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &amm::id());
+    let (lp_mint, _)    = Pubkey::find_program_address(&[b"lp_mint", pool_state.as_ref()], &amm::id());
+
+    // create user token accounts
+    let user_token_a = create_token_account(&mut svm, &payer, mint_a, payer.pubkey());
+    let user_token_b = create_token_account(&mut svm, &payer, mint_b, payer.pubkey());
+    let user_lp      = create_token_account(&mut svm, &payer, lp_mint, payer.pubkey());
+
+    // fund user token accounts
+    mint_tokens(&mut svm, &payer, mint_a, user_token_a, 100);
+    mint_tokens(&mut svm, &payer, mint_b, user_token_b, 100);
+
+    // execute add_liquidity
+    send(&mut svm, &payer, add_liquidity_ix(&payer, mint_a, mint_b, user_token_a, user_token_b, user_lp, 100, 100)).unwrap();
+
+    // verify vault balances
+    assert_eq!(read_token_balance(&svm, &vault_a), 100);
+    assert_eq!(read_token_balance(&svm, &vault_b), 100);
+
+    // verify user received LP tokens
+    let lp_balance = read_token_balance(&svm, &user_lp);
+    assert!(lp_balance > 0);
+
+    // verify LP supply equals minted amount
+    assert_eq!(read_mint_supply(&svm, &lp_mint), lp_balance);
+}
+
+#[test]
+fn test_add_liquidity_slippage_fails() {
+    let (mut svm, payer, mint_a, mint_b) = setup();
+
+    send(&mut svm, &payer, initialize_ix(&payer, mint_a, mint_b)).unwrap();
+
+    let (pool_state, _) = Pubkey::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &amm::id());
+    let (lp_mint, _)    = Pubkey::find_program_address(&[b"lp_mint", pool_state.as_ref()], &amm::id());
+
+    let user_token_a = create_token_account(&mut svm, &payer, mint_a, payer.pubkey());
+    let user_token_b = create_token_account(&mut svm, &payer, mint_b, payer.pubkey());
+    let user_lp      = create_token_account(&mut svm, &payer, lp_mint, payer.pubkey());
+
+    mint_tokens(&mut svm, &payer, mint_a, user_token_a, 100);
+    mint_tokens(&mut svm, &payer, mint_b, user_token_b, 100);
+
+    // build ix with impossibly high min_lp_out to trigger slippage
+    let program_id = amm::id();
+    let (pool_auth, _) = Pubkey::find_program_address(&[b"authority", pool_state.as_ref()], &program_id);
+    let (vault_a, _)   = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &program_id);
+    let (vault_b, _)   = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &program_id);
+
+    let slippage_ix = Instruction::new_with_bytes(
+        program_id,
+        &amm::instruction::AddLiquidity { amount_a: 100, amount_b: 100, min_lp_out: u64::MAX }.data(),
+        amm::accounts::AddLiquidity {
+            signer:            payer.pubkey(),
+            pool_state,
+            token_a_mint:      mint_a,
+            token_b_mint:      mint_b,
+            pool_authority_pda: pool_auth,
+            token_a_vault:     vault_a,
+            token_b_vault:     vault_b,
+            lp_mint,
+            user_lp_mint:      user_lp,
+            user_token_a,
+            user_token_b,
+            token_program:     anchor_spl::token::ID,
+        }
+        .to_account_metas(None),
+    );
+
+    let res = send(&mut svm, &payer, slippage_ix);
+    assert!(res.is_err(), "should fail with slippage");
+}

@@ -8,8 +8,11 @@ skip-lint = false
 [programs.localnet]
 amm = "EMAiaRobF5d2Q6uqj3i5gk3SfKrWzb8EKBePVrBuLWn3"
 
+[programs.devnet]
+amm = "EMAiaRobF5d2Q6uqj3i5gk3SfKrWzb8EKBePVrBuLWn3"
+
 [provider]
-cluster = "localnet"
+cluster = "devnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
