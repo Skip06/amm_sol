@@ -4,6 +4,10 @@ A constant-product AMM (like Uniswap v2) built on Solana using the [Anchor](http
 
 ![Architecture](./arch.png)
 
+
+**Its on devnet :**
+[devnet](https://explorer.solana.com/address/EMAiaRobF5d2Q6uqj3i5gk3SfKrWzb8EKBePVrBuLWn3/domains?cluster=devnet) 
+
 ---
 
 ## How It Works
