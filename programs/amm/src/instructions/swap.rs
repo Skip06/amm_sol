@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 use crate::state::PoolState;
 use crate::constants::*;
-use anchor_spl::{token::{ Mint, Token, TokenAccount, TransferChecked, transfer_checked, Burn, burn}};
+use anchor_spl::{token::{ Mint, Token, TokenAccount, TransferChecked, transfer_checked}};
 use crate::error::ErrorCode;
 
 #[derive(Accounts)]

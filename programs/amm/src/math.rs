@@ -38,3 +38,39 @@ pub fn calculate_swap_amount_out(
     // (100+9.97) y = 10000 but user receives (100 - y) => simplify => (100 * 9.97)/100+9.97 : num 100 is res_out den 100 is res_in
     Ok(((reserve_out as u128 * amount_in_fee) / (reserve_in as u128 + amount_in_fee)) as u64)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_initial_liquidity() {
+        let amount_a = 10;
+        let amount_b = 10;
+        let reserve_a = 0;
+        let reserve_b = 0;
+        let lp_supply = 0;
+
+        let result = calculate_lp_tokens_to_mint(
+            amount_a, amount_b, reserve_a, reserve_b, lp_supply
+        ).unwrap();
+
+        // Based on current logic: 10 * 10 = 100
+        assert_eq!(result, 100);
+    }
+
+    #[test]
+    fn test_swap_amount_out() {
+        let amount_in = 100;
+        let reserve_in = 1000;
+        let reserve_out = 1000;
+
+        let result = calculate_swap_amount_out(
+            amount_in, reserve_in, reserve_out
+        ).unwrap();
+
+        // fee = 100 * 997 / 1000 = 99
+        // out = (1000 * 99) / (1000 + 99) = 99000 / 1099 = 90
+        assert_eq!(result, 90);
+    }
+}
