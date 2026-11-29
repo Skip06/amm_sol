@@ -84,6 +84,15 @@ pub struct AddLiquidity<'info>{
 }
 
 pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: u64, min_lp_out: u64) -> Result<()>{
+    let lp_to_mint = crate::math::calculate_lp_tokens_to_mint(
+        amount_a,
+        amount_b,
+        ctx.accounts.token_a_vault.amount,
+        ctx.accounts.token_b_vault.amount,
+        ctx.accounts.lp_mint.supply,
+    )?;
+    require!(lp_to_mint >= min_lp_out, ErrorCode::SlippageExceeded);
+
     //send token from wallet's ata to vault (cpi to token prog)
     // using transfer_checked and TransferChecked
 
@@ -111,17 +120,6 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
     let decimals = ctx.accounts.token_b_mint.decimals;
     transfer_checked(cpi_ctx, amount_b, decimals)?;
 
-
-    // need to calc lp tokens to mint.
-    let lp_supply = ctx.accounts.lp_mint.supply;
-    let reserve_a = ctx.accounts.token_a_vault.amount;
-    let reserve_b = ctx.accounts.token_b_vault.amount;
-
-    let lp_to_mint = crate::math::calculate_lp_tokens_to_mint(
-        amount_a, amount_b, reserve_a, reserve_b, lp_supply
-    )?;
-    // Slippage protection check
-    require!(lp_to_mint >= min_lp_out, ErrorCode::SlippageExceeded);
 
     // now we mint using MintTo and mint_to
     let mint_accounts = MintTo{

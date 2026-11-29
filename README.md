@@ -67,7 +67,7 @@ Creates a new pool for a token pair.
 Deposits tokens into the pool and mints LP tokens to the user.
 
 **LP calculation:**
-- **First deposit:** `lp = amount_a * amount_b` (geometric mean)
+- **When LP supply is zero:** `lp = floor(sqrt((reserve_a + amount_a) * (reserve_b + amount_b)))`. The depositor must contribute both tokens, and any tokens already in the vaults are included in the liquidity backing the initial shares.
 - **Subsequent deposits:** `lp = min(amount_a / reserve_a, amount_b / reserve_b) * lp_supply`
 
 Slippage protection via `min_lp_out` — reverts with `SlippageExceeded` if the LP minted is below the minimum.
@@ -167,8 +167,8 @@ amount_out = (reserve_out × fee_adjusted_in) / (reserve_in + fee_adjusted_in)
 ### LP Tokens Minted
 
 ```
-# First deposit
-lp = amount_a × amount_b
+# When LP supply is zero
+lp = floor(sqrt((reserve_a + amount_a) × (reserve_b + amount_b)))
 
 # Subsequent deposits
 lp = min(

@@ -8,11 +8,15 @@ pub fn calculate_lp_tokens_to_mint(
     lp_supply: u64,
 ) -> Result<u64, ErrorCode> {
     if lp_supply == 0 {
-        // Initial liquidity lock logic
-        //del l /L = del a / A = del b/ B (const pool) need to find del l ohter given
+        if amount_a == 0 || amount_b == 0 {
+            return Err(ErrorCode::ZeroAmount);
+        }
 
-        let initial_lp = (amount_a as u128).checked_mul(amount_b as u128).ok_or(ErrorCode::Overflow)?;
-        Ok(initial_lp as u64)
+        // Include any tokens already in the vaults in the initial LP supply.
+        let total_a = reserve_a.checked_add(amount_a).ok_or(ErrorCode::Overflow)?;
+        let total_b = reserve_b.checked_add(amount_b).ok_or(ErrorCode::Overflow)?;
+        let product = u128::from(total_a) * u128::from(total_b);
+        u64::try_from(product.isqrt()).map_err(|_| ErrorCode::Overflow)
     } else {
         // Proportional share logic
         let share_a = (amount_a as u128).checked_mul(lp_supply as u128).ok_or(ErrorCode::Overflow)?
@@ -45,18 +49,28 @@ mod tests {
 
     #[test]
     fn test_initial_liquidity() {
-        let amount_a = 10;
-        let amount_b = 10;
-        let reserve_a = 0;
-        let reserve_b = 0;
-        let lp_supply = 0;
+        for (amount_a, amount_b, expected_lp) in [
+            (10, 10, 10),
+            (10, 11, 10),
+            (10_000_000_000, 10_000_000_000, 10_000_000_000),
+            (u64::MAX, u64::MAX, u64::MAX),
+        ] {
+            let result = calculate_lp_tokens_to_mint(amount_a, amount_b, 0, 0, 0);
+            assert_eq!(result.unwrap(), expected_lp);
+        }
+    }
 
-        let result = calculate_lp_tokens_to_mint(
-            amount_a, amount_b, reserve_a, reserve_b, lp_supply
-        ).unwrap();
-
-        // Based on current logic: 10 * 10 = 100
-        assert_eq!(result, 100);
+    #[test]
+    fn test_initial_liquidity_with_existing_reserves() {
+        assert_eq!(calculate_lp_tokens_to_mint(10, 10, 6, 15, 0).unwrap(), 20);
+        assert!(matches!(
+            calculate_lp_tokens_to_mint(10, 0, 6, 15, 0),
+            Err(ErrorCode::ZeroAmount)
+        ));
+        assert!(matches!(
+            calculate_lp_tokens_to_mint(10, 10, u64::MAX, 15, 0),
+            Err(ErrorCode::Overflow)
+        ));
     }
 
     #[test]

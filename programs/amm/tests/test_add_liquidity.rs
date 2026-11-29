@@ -234,7 +234,7 @@ fn test_liquidity_round_trip_and_swaps_without_lp_account() {
 
     // verify user received LP tokens
     let lp_balance = read_token_balance(&svm, &user_lp);
-    assert!(lp_balance > 0);
+    assert_eq!(lp_balance, 100);
 
     // verify LP supply equals minted amount
     assert_eq!(read_mint_supply(&svm, &lp_mint), lp_balance);
