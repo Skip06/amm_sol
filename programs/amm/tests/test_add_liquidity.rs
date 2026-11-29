@@ -204,7 +204,7 @@ fn read_mint_supply(svm: &LiteSVM, mint: &Pubkey) -> u64 {
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn test_add_liquidity() {
+fn test_liquidity_round_trip_and_swaps_without_lp_account() {
     let (mut svm, payer, mint_a, mint_b) = setup();
 
     // initialize pool
@@ -238,6 +238,82 @@ fn test_add_liquidity() {
 
     // verify LP supply equals minted amount
     assert_eq!(read_mint_supply(&svm, &lp_mint), lp_balance);
+
+    let trader = Keypair::new();
+    svm.airdrop(&trader.pubkey(), 1_000_000_000).unwrap();
+    let trader_a = create_token_account(&mut svm, &payer, mint_a, trader.pubkey());
+    let trader_b = create_token_account(&mut svm, &payer, mint_b, trader.pubkey());
+    mint_tokens(&mut svm, &payer, mint_a, trader_a, 10);
+
+    let (pool_authority_pda, _) =
+        Pubkey::find_program_address(&[b"authority", pool_state.as_ref()], &amm::id());
+    let swap_accounts = amm::accounts::Swap {
+        signer: trader.pubkey(),
+        pool_state,
+        token_a_mint: mint_a,
+        token_b_mint: mint_b,
+        pool_authority_pda,
+        token_a_vault: vault_a,
+        token_b_vault: vault_b,
+        user_token_a: trader_a,
+        user_token_b: trader_b,
+        token_program: SPL_TOKEN,
+    };
+
+    for (amount_in, min_out, is_a_to_b, expected_balances) in
+        [(10, 8, true, (0, 8, 110, 92)), (8, 7, false, (7, 0, 103, 100))]
+    {
+        let swap = Instruction::new_with_bytes(
+            amm::id(),
+            &amm::instruction::Swap {
+                amount_in,
+                min_out,
+                is_a_to_b,
+            }
+            .data(),
+            swap_accounts.to_account_metas(None),
+        );
+        send(&mut svm, &trader, swap).unwrap();
+        assert_eq!(
+            (
+                read_token_balance(&svm, &trader_a),
+                read_token_balance(&svm, &trader_b),
+                read_token_balance(&svm, &vault_a),
+                read_token_balance(&svm, &vault_b),
+            ),
+            expected_balances,
+        );
+    }
+
+    let withdraw = Instruction::new_with_bytes(
+        amm::id(),
+        &amm::instruction::RemoveLiquidity {
+            lp_coming: lp_balance,
+        }
+        .data(),
+        amm::accounts::RemoveLiquidity {
+            signer: payer.pubkey(),
+            pool_state,
+            token_a_mint: mint_a,
+            token_b_mint: mint_b,
+            pool_authority_pda,
+            token_a_vault: vault_a,
+            token_b_vault: vault_b,
+            lp_mint,
+            user_lp_mint: user_lp,
+            user_token_a,
+            user_token_b,
+            token_program: SPL_TOKEN,
+        }
+        .to_account_metas(None),
+    );
+    send(&mut svm, &payer, withdraw).unwrap();
+    assert_eq!(read_token_balance(&svm, &user_token_a), 103);
+    assert_eq!(read_token_balance(&svm, &user_token_b), 100);
+    assert_eq!(read_token_balance(&svm, &vault_a), 0);
+    assert_eq!(read_token_balance(&svm, &vault_b), 0);
+    assert_eq!(read_token_balance(&svm, &user_lp), 0);
+    assert_eq!(read_mint_supply(&svm, &lp_mint), 0);
 }
 
 #[test]
@@ -282,6 +358,6 @@ fn test_add_liquidity_slippage_fails() {
         .to_account_metas(None),
     );
 
-    let res = send(&mut svm, &payer, slippage_ix);
-    assert!(res.is_err(), "should fail with slippage");
+    let logs = send(&mut svm, &payer, slippage_ix).unwrap_err();
+    assert!(logs.contains("Error Code: SlippageExceeded"), "{logs}");
 }

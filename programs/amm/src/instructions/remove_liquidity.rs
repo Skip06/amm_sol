@@ -18,7 +18,7 @@ pub struct RemoveLiquidity<'info>{
         seeds = [POOL_SEED,token_a_mint.key().as_ref(),token_b_mint.key().as_ref()],
         bump = pool_state.pool_state_bump,
     )]
-    pub pool_state: Account<'info, PoolState>,  //db to find mint and token acc 
+    pub pool_state: Box<Account<'info, PoolState>>,
 
     pub token_a_mint: Account<'info, Mint>, //passes as seeds
     pub token_b_mint: Account<'info, Mint>,
@@ -37,7 +37,7 @@ pub struct RemoveLiquidity<'info>{
         token::mint = token_a_mint,
         token::authority = pool_authority_pda,
     )]
-    pub token_a_vault: Account<'info, TokenAccount>,
+    pub token_a_vault: Box<Account<'info, TokenAccount>>,
 
     #[account(
         mut,
@@ -46,7 +46,7 @@ pub struct RemoveLiquidity<'info>{
         token::mint = token_b_mint,
         token::authority = pool_authority_pda,
     )]
-    pub token_b_vault: Account<'info, TokenAccount>,
+    pub token_b_vault: Box<Account<'info, TokenAccount>>,
 
     #[account(
         mut,
@@ -61,21 +61,21 @@ pub struct RemoveLiquidity<'info>{
         token::mint = lp_mint,     // so we know user is not passing jibrish acc
         token::authority = signer, // these are the contrainsts
     )]
-    pub user_lp_mint: Account<'info, TokenAccount>,
+    pub user_lp_mint: Box<Account<'info, TokenAccount>>,
 
     #[account(
         mut,
         token::mint = token_a_mint,
         token::authority = signer,
     )]
-    pub user_token_a: Account<'info, TokenAccount>,
+    pub user_token_a: Box<Account<'info, TokenAccount>>,
 
     #[account(
         mut,
         token::mint = token_b_mint,
         token::authority = signer,
     )]
-    pub user_token_b: Account<'info, TokenAccount>,
+    pub user_token_b: Box<Account<'info, TokenAccount>>,
     
     pub token_program: Program<'info, Token>,
 }
