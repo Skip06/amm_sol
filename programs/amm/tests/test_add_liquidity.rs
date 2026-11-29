@@ -288,7 +288,9 @@ fn test_liquidity_round_trip_and_swaps_without_lp_account() {
     let withdraw = Instruction::new_with_bytes(
         amm::id(),
         &amm::instruction::RemoveLiquidity {
-            lp_coming: lp_balance,
+            lp_amount: lp_balance,
+            min_a_out: 103,
+            min_b_out: 100,
         }
         .data(),
         amm::accounts::RemoveLiquidity {
@@ -314,6 +316,66 @@ fn test_liquidity_round_trip_and_swaps_without_lp_account() {
     assert_eq!(read_token_balance(&svm, &vault_b), 0);
     assert_eq!(read_token_balance(&svm, &user_lp), 0);
     assert_eq!(read_mint_supply(&svm, &lp_mint), 0);
+}
+
+#[test]
+fn test_remove_liquidity_slippage_preserves_lp_tokens() {
+    let (mut svm, payer, mint_a, mint_b) = setup();
+    send(&mut svm, &payer, initialize_ix(&payer, mint_a, mint_b)).unwrap();
+
+    let program_id = amm::id();
+    let (pool_state, _) =
+        Pubkey::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &program_id);
+    let (pool_authority_pda, _) =
+        Pubkey::find_program_address(&[b"authority", pool_state.as_ref()], &program_id);
+    let (vault_a, _) = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &program_id);
+    let (vault_b, _) = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &program_id);
+    let (lp_mint, _) = Pubkey::find_program_address(&[b"lp_mint", pool_state.as_ref()], &program_id);
+    let user_token_a = create_token_account(&mut svm, &payer, mint_a, payer.pubkey());
+    let user_token_b = create_token_account(&mut svm, &payer, mint_b, payer.pubkey());
+    let user_lp = create_token_account(&mut svm, &payer, lp_mint, payer.pubkey());
+    mint_tokens(&mut svm, &payer, mint_a, user_token_a, 100);
+    mint_tokens(&mut svm, &payer, mint_b, user_token_b, 100);
+    send(
+        &mut svm,
+        &payer,
+        add_liquidity_ix(
+            &payer, mint_a, mint_b, user_token_a, user_token_b, user_lp, 100, 100,
+        ),
+    )
+    .unwrap();
+
+    let accounts = amm::accounts::RemoveLiquidity {
+        signer: payer.pubkey(),
+        pool_state,
+        token_a_mint: mint_a,
+        token_b_mint: mint_b,
+        pool_authority_pda,
+        token_a_vault: vault_a,
+        token_b_vault: vault_b,
+        lp_mint,
+        user_lp_mint: user_lp,
+        user_token_a,
+        user_token_b,
+        token_program: SPL_TOKEN,
+    };
+    let withdraw = Instruction::new_with_bytes(
+        program_id,
+        &amm::instruction::RemoveLiquidity {
+            lp_amount: 100,
+            min_a_out: 101,
+            min_b_out: 100,
+        }
+        .data(),
+        accounts.to_account_metas(None),
+    );
+
+    let logs = send(&mut svm, &payer, withdraw).unwrap_err();
+    assert!(logs.contains("Error Code: SlippageExceeded"), "{logs}");
+    assert_eq!(read_token_balance(&svm, &user_lp), 100);
+    assert_eq!(read_mint_supply(&svm, &lp_mint), 100);
+    assert_eq!(read_token_balance(&svm, &vault_a), 100);
+    assert_eq!(read_token_balance(&svm, &vault_b), 100);
 }
 
 #[test]

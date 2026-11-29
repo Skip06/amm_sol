@@ -10,4 +10,6 @@ pub enum ErrorCode {
     SlippageExceeded,
     #[msg("transaction with 0 amount")]
     ZeroAmount,
+    #[msg("LP token supply must be greater than zero")]
+    InvalidLpSupply,
 }

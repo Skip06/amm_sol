@@ -86,8 +86,8 @@ Slippage protection via `min_amount_out`.
 Burns LP tokens and returns proportional reserves to the user.
 
 ```
-amount_a = (lp_amount / lp_supply) * reserve_a
-amount_b = (lp_amount / lp_supply) * reserve_b
+amount_a = floor(lp_amount * reserve_a / lp_supply)
+amount_b = floor(lp_amount * reserve_b / lp_supply)
 ```
 
 Slippage protection on both sides via `min_a_out` / `min_b_out`.

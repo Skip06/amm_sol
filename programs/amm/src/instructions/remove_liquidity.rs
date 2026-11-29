@@ -82,17 +82,36 @@ pub struct RemoveLiquidity<'info>{
 
 
 
-pub fn remove_liquidity_handle(ctx: Context<RemoveLiquidity>, lp_coming: u64) -> Result<()>{
-
-    require!(lp_coming > 0,ErrorCode::ZeroAmount);
+pub fn remove_liquidity_handle(
+    ctx: Context<RemoveLiquidity>,
+    lp_amount: u64,
+    min_a_out: u64,
+    min_b_out: u64,
+) -> Result<()> {
+    require!(lp_amount > 0, ErrorCode::ZeroAmount);
 
     //del l /L = del a / A = del b/ B (const pool) need to find del a and del b ohter given
     let lp_supply = ctx.accounts.lp_mint.supply;
     let reserve_a = ctx.accounts.token_a_vault.amount;
     let reserve_b = ctx.accounts.token_b_vault.amount;
+    require!(lp_supply > 0, ErrorCode::InvalidLpSupply);
 
-    let amount_a = lp_coming.checked_mul(reserve_a).ok_or(ErrorCode::Overflow)?.checked_div(lp_supply).unwrap();
-    let amount_b = lp_coming.checked_mul(reserve_b).ok_or(ErrorCode::Overflow)?.checked_div(lp_supply).unwrap();
+    let amount_a = u64::try_from(
+        u128::from(lp_amount)
+            .checked_mul(u128::from(reserve_a))
+            .ok_or(ErrorCode::Overflow)?
+            / u128::from(lp_supply),
+    )
+    .map_err(|_| ErrorCode::Overflow)?;
+    let amount_b = u64::try_from(
+        u128::from(lp_amount)
+            .checked_mul(u128::from(reserve_b))
+            .ok_or(ErrorCode::Overflow)?
+            / u128::from(lp_supply),
+    )
+    .map_err(|_| ErrorCode::Overflow)?;
+    require!(amount_a >= min_a_out, ErrorCode::SlippageExceeded);
+    require!(amount_b >= min_b_out, ErrorCode::SlippageExceeded);
 
     let burn_accounts = Burn{
         mint: ctx.accounts.lp_mint.to_account_info(),
@@ -103,7 +122,7 @@ pub fn remove_liquidity_handle(ctx: Context<RemoveLiquidity>, lp_coming: u64) ->
     let cpi_prog = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_prog, burn_accounts);
     
-    burn(cpi_ctx, lp_coming)?;
+    burn(cpi_ctx, lp_amount)?;
 
 
     //calculated money should go : vaults -> users ata.
