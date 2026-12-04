@@ -12,4 +12,8 @@ pub enum ErrorCode {
     ZeroAmount,
     #[msg("LP token supply must be greater than zero")]
     InvalidLpSupply,
+    #[msg("Pool reserves must both be greater than zero")]
+    InsufficientLiquidity,
+    #[msg("Swap output rounds down to zero")]
+    ZeroSwapOutput,
 }

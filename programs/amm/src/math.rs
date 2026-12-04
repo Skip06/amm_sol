@@ -34,13 +34,44 @@ pub fn calculate_swap_amount_out(
     reserve_in: u64,
     reserve_out: u64,
 ) -> Result<u64, ErrorCode> {
-    // 0.3% fee logic
-    let amount_in_fee = (amount_in as u128) * 997 / 1000;
-    
-    //fees= > 0.3 % 
-    // say reserves was 100 and 100 user sent 10sol => eff i/p after fees => 9.97. 
-    // (100+9.97) y = 10000 but user receives (100 - y) => simplify => (100 * 9.97)/100+9.97 : num 100 is res_out den 100 is res_in
-    Ok(((reserve_out as u128 * amount_in_fee) / (reserve_in as u128 + amount_in_fee)) as u64)
+    if amount_in == 0 {
+        return Err(ErrorCode::ZeroAmount);
+    }
+    if reserve_in == 0 || reserve_out == 0 {
+        return Err(ErrorCode::InsufficientLiquidity);
+    }
+
+    // Keep the 0.3% fee as a fraction until after calculating the output.
+    let fee_adjusted_input = u128::from(amount_in) * 997;
+    let denominator = u128::from(reserve_in)
+        .checked_mul(1000)
+        .and_then(|value| value.checked_add(fee_adjusted_input))
+        .ok_or(ErrorCode::Overflow)?;
+    let amount_out = mul_div_floor(reserve_out, fee_adjusted_input, denominator)?;
+    if amount_out == 0 {
+        return Err(ErrorCode::ZeroSwapOutput);
+    }
+
+    Ok(amount_out)
+}
+
+// Calculates floor(a * b / denominator) without overflowing a u128 product.
+// Callers provide b < denominator, so each remainder step stays below 3 * denominator.
+fn mul_div_floor(a: u64, b: u128, denominator: u128) -> Result<u64, ErrorCode> {
+    let mut quotient = 0u128;
+    let mut remainder = 0u128;
+
+    for bit in (0..u64::BITS).rev() {
+        let mut partial = remainder * 2;
+        if (a >> bit) & 1 == 1 {
+            partial += b;
+        }
+
+        quotient = quotient * 2 + partial / denominator;
+        remainder = partial % denominator;
+    }
+
+    u64::try_from(quotient).map_err(|_| ErrorCode::Overflow)
 }
 
 #[cfg(test)]
@@ -83,8 +114,35 @@ mod tests {
             amount_in, reserve_in, reserve_out
         ).unwrap();
 
-        // fee = 100 * 997 / 1000 = 99
-        // out = (1000 * 99) / (1000 + 99) = 99000 / 1099 = 90
+        // The formula prices 99.7 input units and rounds the final output down to 90.
         assert_eq!(result, 90);
+    }
+
+    #[test]
+    fn test_small_swap_preserves_fee_precision() {
+        assert_eq!(calculate_swap_amount_out(1, 1_000, 2_000).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_swap_rejects_empty_reserves_and_zero_output() {
+        assert!(matches!(
+            calculate_swap_amount_out(0, 1_000, 1_000),
+            Err(ErrorCode::ZeroAmount)
+        ));
+        assert!(matches!(
+            calculate_swap_amount_out(1, 0, 1_000),
+            Err(ErrorCode::InsufficientLiquidity)
+        ));
+        assert!(matches!(
+            calculate_swap_amount_out(1, 1_000_000, 1_000_000),
+            Err(ErrorCode::ZeroSwapOutput)
+        ));
+    }
+
+    #[test]
+    fn test_swap_amount_out_handles_u64_sized_intermediates() {
+        let max = u64::MAX;
+        let expected = (u128::from(max) * 997 / 1997) as u64;
+        assert_eq!(calculate_swap_amount_out(max, max, max).unwrap(), expected);
     }
 }

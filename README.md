@@ -16,7 +16,7 @@ The AMM is built around a single core idea: **x \* y = k** (constant-product for
 
 - `x` = reserve of Token A in the pool
 - `y` = reserve of Token B in the pool
-- `k` = a constant that must hold before and after every swap
+- `k` = the reserve product, which can increase with retained fees and rounding but cannot decrease during a successful swap
 
 This means as you buy Token A, its price rises because the supply in the pool shrinks, and vice versa — no order book needed.
 
@@ -76,11 +76,10 @@ Slippage protection via `min_lp_out` — reverts with `SlippageExceeded` if the 
 Swaps one token for the other using the constant-product formula with a **0.3% fee**.
 
 ```
-effective_in = amount_in * 997 / 1000          // 0.3% fee deducted
-amount_out   = (reserve_out * effective_in) / (reserve_in + effective_in)
+amount_out = floor(reserve_out * amount_in * 997 / (reserve_in * 1000 + amount_in * 997))
 ```
 
-Slippage protection via `min_amount_out`.
+The swap checks `min_amount_out` and rejects empty reserves or an output that rounds down to zero.
 
 ### `remove_liquidity(lp_amount, min_a_out, min_b_out)`
 Burns LP tokens and returns proportional reserves to the user.
@@ -160,8 +159,7 @@ x * y = k
 ### Swap Output (with 0.3% fee)
 
 ```
-fee_adjusted_in = amount_in × 997 / 1000
-amount_out = (reserve_out × fee_adjusted_in) / (reserve_in + fee_adjusted_in)
+amount_out = floor(reserve_out × amount_in × 997 / (reserve_in × 1000 + amount_in × 997))
 ```
 
 ### LP Tokens Minted

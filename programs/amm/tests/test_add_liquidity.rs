@@ -261,8 +261,10 @@ fn test_liquidity_round_trip_and_swaps_without_lp_account() {
     };
 
     for (amount_in, min_out, is_a_to_b, expected_balances) in
-        [(10, 8, true, (0, 8, 110, 92)), (8, 7, false, (7, 0, 103, 100))]
+        [(10, 9, true, (0, 9, 110, 91)), (8, 8, false, (8, 1, 102, 99))]
     {
+        let reserve_product_before = u128::from(read_token_balance(&svm, &vault_a))
+            * u128::from(read_token_balance(&svm, &vault_b));
         let swap = Instruction::new_with_bytes(
             amm::id(),
             &amm::instruction::Swap {
@@ -274,23 +276,26 @@ fn test_liquidity_round_trip_and_swaps_without_lp_account() {
             swap_accounts.to_account_metas(None),
         );
         send(&mut svm, &trader, swap).unwrap();
+        let reserve_a = read_token_balance(&svm, &vault_a);
+        let reserve_b = read_token_balance(&svm, &vault_b);
         assert_eq!(
             (
                 read_token_balance(&svm, &trader_a),
                 read_token_balance(&svm, &trader_b),
-                read_token_balance(&svm, &vault_a),
-                read_token_balance(&svm, &vault_b),
+                reserve_a,
+                reserve_b,
             ),
             expected_balances,
         );
+        assert!(u128::from(reserve_a) * u128::from(reserve_b) >= reserve_product_before);
     }
 
     let withdraw = Instruction::new_with_bytes(
         amm::id(),
         &amm::instruction::RemoveLiquidity {
             lp_amount: lp_balance,
-            min_a_out: 103,
-            min_b_out: 100,
+            min_a_out: 102,
+            min_b_out: 99,
         }
         .data(),
         amm::accounts::RemoveLiquidity {
@@ -310,8 +315,8 @@ fn test_liquidity_round_trip_and_swaps_without_lp_account() {
         .to_account_metas(None),
     );
     send(&mut svm, &payer, withdraw).unwrap();
-    assert_eq!(read_token_balance(&svm, &user_token_a), 103);
-    assert_eq!(read_token_balance(&svm, &user_token_b), 100);
+    assert_eq!(read_token_balance(&svm, &user_token_a), 102);
+    assert_eq!(read_token_balance(&svm, &user_token_b), 99);
     assert_eq!(read_token_balance(&svm, &vault_a), 0);
     assert_eq!(read_token_balance(&svm, &vault_b), 0);
     assert_eq!(read_token_balance(&svm, &user_lp), 0);
