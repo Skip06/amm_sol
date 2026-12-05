@@ -148,6 +148,20 @@ cargo test --test test_add_liquidity
 
 > **Note:** `spl-token` v8 uses `solana-instruction` v2.x internally, which conflicts with LiteSVM's v3.x. All SPL token instructions in tests are built manually using `Instruction::new_with_bytes` to avoid this.
 
+CI checks Rust formatting, builds a fresh SBF artifact, and runs the Rust and LiteSVM tests.
+
+### TypeScript demo
+
+With Node.js 22.18 or later, install the JavaScript dependencies and regenerate the IDL. Point the demo at a cluster running the matching AMM program and a funded wallet. The script creates two new test mints and a pool, deposits from two providers, swaps in both directions, and checks the balances after both providers withdraw.
+
+```bash
+yarn install --frozen-lockfile
+anchor idl build --out target/idl/amm.json -- --locked
+ANCHOR_PROVIDER_URL=https://api.devnet.solana.com \
+  ANCHOR_WALLET="$HOME/.config/solana/id.json" \
+  node scripts/devnet-demo.mts
+```
+
 ---
 
 ## Math

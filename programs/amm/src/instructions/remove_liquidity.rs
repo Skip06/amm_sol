@@ -1,15 +1,15 @@
-//will use Burn and burn 
+//will use Burn and burn
 // 1.user's ata -> burn so auth is user's wallet. (user wallet is authority )
-// 2.token a : vault_A -> user's token a ata(tokenprog cpi ) (pool pda auht) BUT HOW MUCH 
+// 2.token a : vault_A -> user's token a ata(tokenprog cpi ) (pool pda auht) BUT HOW MUCH
 // 3.token b : vault-b -> user's token b ata (cpi to token prog)(pool pda auht) HOE MUCH
-// 
-use anchor_lang::prelude::*;
-use crate::{error::ErrorCode, state::PoolState};
+//
 use crate::constants::*;
-use anchor_spl::{token::{ Mint, Token, TokenAccount, TransferChecked, transfer_checked, Burn, burn}};
+use crate::{error::ErrorCode, state::PoolState};
+use anchor_lang::prelude::*;
+use anchor_spl::token::{burn, transfer_checked, Burn, Mint, Token, TokenAccount, TransferChecked};
 
 #[derive(Accounts)]
-pub struct RemoveLiquidity<'info>{
+pub struct RemoveLiquidity<'info> {
     #[account(mut)]
     pub signer: Signer<'info>,
 
@@ -76,11 +76,9 @@ pub struct RemoveLiquidity<'info>{
         token::authority = signer,
     )]
     pub user_token_b: Box<Account<'info, TokenAccount>>,
-    
+
     pub token_program: Program<'info, Token>,
 }
-
-
 
 pub fn remove_liquidity_handle(
     ctx: Context<RemoveLiquidity>,
@@ -113,48 +111,50 @@ pub fn remove_liquidity_handle(
     require!(amount_a >= min_a_out, ErrorCode::SlippageExceeded);
     require!(amount_b >= min_b_out, ErrorCode::SlippageExceeded);
 
-    let burn_accounts = Burn{
+    let burn_accounts = Burn {
         mint: ctx.accounts.lp_mint.to_account_info(),
         from: ctx.accounts.user_lp_mint.to_account_info(),
         authority: ctx.accounts.signer.to_account_info(),
     };
-        
+
     let cpi_prog = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_prog, burn_accounts);
-    
-    burn(cpi_ctx, lp_amount)?;
 
+    burn(cpi_ctx, lp_amount)?;
 
     //calculated money should go : vaults -> users ata.
     // for that auth is pool_pda_auth and it will sign by signer's seeds. (token prog cpi)
 
-    let transfer_accounts = TransferChecked { 
+    let transfer_accounts = TransferChecked {
         from: ctx.accounts.token_a_vault.to_account_info(),
-        mint:  ctx.accounts.token_a_mint.to_account_info(),
-        to: ctx.accounts.user_token_a.to_account_info() ,
+        mint: ctx.accounts.token_a_mint.to_account_info(),
+        to: ctx.accounts.user_token_a.to_account_info(),
         authority: ctx.accounts.pool_authority_pda.to_account_info(),
-        };
-    
-    // signerseeds will sign 
+    };
+
+    // signerseeds will sign
     let pool_key = ctx.accounts.pool_state.key();
     let bump = ctx.accounts.pool_state.pool_authority_pda_bump;
-    let signer_seeds = &[ // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
-        AUTHORITY_SEED, pool_key.as_ref(),&[bump]
+    let signer_seeds = &[
+        // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
+        AUTHORITY_SEED,
+        pool_key.as_ref(),
+        &[bump],
     ];
-    
+
     let cpi_prog = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_prog, transfer_accounts);
     let decimals = ctx.accounts.token_a_mint.decimals;
     transfer_checked(cpi_ctx.with_signer(&[signer_seeds]), amount_a, decimals)?;
 
     // sending back the token b
-    let transfer_accounts = TransferChecked { 
+    let transfer_accounts = TransferChecked {
         from: ctx.accounts.token_b_vault.to_account_info(),
-        mint:  ctx.accounts.token_b_mint.to_account_info(),
-        to: ctx.accounts.user_token_b.to_account_info() ,
+        mint: ctx.accounts.token_b_mint.to_account_info(),
+        to: ctx.accounts.user_token_b.to_account_info(),
         authority: ctx.accounts.pool_authority_pda.to_account_info(),
-        };
-    
+    };
+
     let cpi_prog = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_prog, transfer_accounts);
     let decimals = ctx.accounts.token_b_mint.decimals;

@@ -1,18 +1,19 @@
-
-//the money will move from user owned ata acc to the vaults. amm prog will do cpi to token prog for that. 
+//the money will move from user owned ata acc to the vaults. amm prog will do cpi to token prog for that.
 // then program calculatess how much lp to mint this user => mint lp => send it to user's lp ata.
-// accounts and programs this ix will touch => user's 3 ata, 
-// token prog(cpi (owner)), user's wallet depositing, poolstate, pool auth pda (sign lp mint auth) , vault a , vault b , lp mint, 
-// mint accounts for transfer_checked() => verifies decimals then proceed also they are seeds 
-use anchor_lang::prelude::*;
+// accounts and programs this ix will touch => user's 3 ata,
+// token prog(cpi (owner)), user's wallet depositing, poolstate, pool auth pda (sign lp mint auth) , vault a , vault b , lp mint,
+// mint accounts for transfer_checked() => verifies decimals then proceed also they are seeds
+use crate::constants::*;
 use crate::error::ErrorCode;
 use crate::state::PoolState;
-use crate::constants::*;
-use anchor_spl::{token::{mint_to, Mint, MintTo, Token, TokenAccount, TransferChecked, transfer_checked}};
+use anchor_lang::prelude::*;
+use anchor_spl::token::{
+    mint_to, transfer_checked, Mint, MintTo, Token, TokenAccount, TransferChecked,
+};
 
-//3 user's ata accounts will be passed by users ofc amm prog wont intialize 
+//3 user's ata accounts will be passed by users ofc amm prog wont intialize
 #[derive(Accounts)]
-pub struct AddLiquidity<'info>{
+pub struct AddLiquidity<'info> {
     #[account(mut)]
     pub signer: Signer<'info>,
 
@@ -79,11 +80,16 @@ pub struct AddLiquidity<'info>{
         token::authority = signer,
     )]
     pub user_token_b: Box<Account<'info, TokenAccount>>,
-    
+
     pub token_program: Program<'info, Token>,
 }
 
-pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: u64, min_lp_out: u64) -> Result<()>{
+pub fn add_liquidity_handle(
+    ctx: Context<AddLiquidity>,
+    amount_a: u64,
+    amount_b: u64,
+    min_lp_out: u64,
+) -> Result<()> {
     let deposit = crate::math::quote_liquidity_deposit(
         amount_a,
         amount_b,
@@ -91,12 +97,15 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
         ctx.accounts.token_b_vault.amount,
         ctx.accounts.lp_mint.supply,
     )?;
-    require!(deposit.lp_to_mint >= min_lp_out, ErrorCode::SlippageExceeded);
+    require!(
+        deposit.lp_to_mint >= min_lp_out,
+        ErrorCode::SlippageExceeded
+    );
 
     //send token from wallet's ata to vault (cpi to token prog)
     // using transfer_checked and TransferChecked
 
-    let transfer_ix = TransferChecked{
+    let transfer_ix = TransferChecked {
         from: ctx.accounts.user_token_a.to_account_info(),
         mint: ctx.accounts.token_a_mint.to_account_info(),
         to: ctx.accounts.token_a_vault.to_account_info(),
@@ -108,7 +117,7 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
     let decimals = ctx.accounts.token_a_mint.decimals;
     transfer_checked(cpi_ctx, deposit.amount_a, decimals)?;
 
-    let transfer_ix = TransferChecked{
+    let transfer_ix = TransferChecked {
         from: ctx.accounts.user_token_b.to_account_info(),
         mint: ctx.accounts.token_b_mint.to_account_info(),
         to: ctx.accounts.token_b_vault.to_account_info(),
@@ -120,32 +129,29 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
     let decimals = ctx.accounts.token_b_mint.decimals;
     transfer_checked(cpi_ctx, deposit.amount_b, decimals)?;
 
-
     // now we mint using MintTo and mint_to
-    let mint_accounts = MintTo{
+    let mint_accounts = MintTo {
         mint: ctx.accounts.lp_mint.to_account_info(),
         to: ctx.accounts.user_lp_mint.to_account_info(),
         authority: ctx.accounts.pool_authority_pda.to_account_info(),
     };
-    // signerseeds will sign 
+    // signerseeds will sign
     let pool_key = ctx.accounts.pool_state.key();
     let bump = ctx.accounts.pool_state.pool_authority_pda_bump;
-    let signer_seeds = &[ // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
-        AUTHORITY_SEED, pool_key.as_ref(),&[bump]
+    let signer_seeds = &[
+        // seeds are of type &[u8] and this is a array of seeds => &[&[u8]]
+        AUTHORITY_SEED,
+        pool_key.as_ref(),
+        &[bump],
     ];
 
     let cpi_program = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_program, mint_accounts);
-        // .with_signer(&[signer_seeds]); if u do like this the temply created arr gets destroyed before mint_to can use it 
+    // .with_signer(&[signer_seeds]); if u do like this the temply created arr gets destroyed before mint_to can use it
 
     mint_to(cpi_ctx.with_signer(&[signer_seeds]), deposit.lp_to_mint)?;
-    
+
     Ok(())
 }
 
-
-
-
-
-
-//ata prog(to create the users ata acc(cpi to system pro and tokentprog(init the acc) => tokenprog is owner and user;swallet is auth)), 
+//ata prog(to create the users ata acc(cpi to system pro and tokentprog(init the acc) => tokenprog is owner and user;swallet is auth)),

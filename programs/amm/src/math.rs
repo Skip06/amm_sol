@@ -117,7 +117,12 @@ mod tests {
 
     #[test]
     fn test_initial_liquidity_with_existing_reserves() {
-        assert_eq!(quote_liquidity_deposit(10, 10, 6, 15, 0).unwrap().lp_to_mint, 20);
+        assert_eq!(
+            quote_liquidity_deposit(10, 10, 6, 15, 0)
+                .unwrap()
+                .lp_to_mint,
+            20
+        );
         assert!(matches!(
             quote_liquidity_deposit(10, 0, 6, 15, 0),
             Err(ErrorCode::ZeroAmount)
@@ -131,17 +136,35 @@ mod tests {
     #[test]
     fn test_proportional_deposit_caps_transfers_and_rounds_up() {
         let quote = quote_liquidity_deposit(100, 500, 1_000, 1_000, 1_000).unwrap();
-        assert_eq!((quote.amount_a, quote.amount_b, quote.lp_to_mint), (100, 100, 100));
+        assert_eq!(
+            (quote.amount_a, quote.amount_b, quote.lp_to_mint),
+            (100, 100, 100)
+        );
 
         let quote = quote_liquidity_deposit(2, 5, 3, 7, 2).unwrap();
-        assert_eq!((quote.amount_a, quote.amount_b, quote.lp_to_mint), (2, 4, 1));
-        assert!(matches!(quote_liquidity_deposit(1, 5, 3, 7, 2), Err(ErrorCode::ZeroAmount)));
-        assert!(matches!(quote_liquidity_deposit(0, 5, 3, 7, 2), Err(ErrorCode::ZeroAmount)));
+        assert_eq!(
+            (quote.amount_a, quote.amount_b, quote.lp_to_mint),
+            (2, 4, 1)
+        );
+        assert!(matches!(
+            quote_liquidity_deposit(1, 5, 3, 7, 2),
+            Err(ErrorCode::ZeroAmount)
+        ));
+        assert!(matches!(
+            quote_liquidity_deposit(0, 5, 3, 7, 2),
+            Err(ErrorCode::ZeroAmount)
+        ));
 
         let max = u64::MAX;
         let quote = quote_liquidity_deposit(max, 1, 1, max, max).unwrap();
-        assert_eq!((quote.amount_a, quote.amount_b, quote.lp_to_mint), (1, 1, 1));
-        assert!(matches!(quote_liquidity_deposit(max, max, 1, 1, max), Err(ErrorCode::Overflow)));
+        assert_eq!(
+            (quote.amount_a, quote.amount_b, quote.lp_to_mint),
+            (1, 1, 1)
+        );
+        assert!(matches!(
+            quote_liquidity_deposit(max, max, 1, 1, max),
+            Err(ErrorCode::Overflow)
+        ));
     }
 
     #[test]
@@ -150,9 +173,7 @@ mod tests {
         let reserve_in = 1000;
         let reserve_out = 1000;
 
-        let result = calculate_swap_amount_out(
-            amount_in, reserve_in, reserve_out
-        ).unwrap();
+        let result = calculate_swap_amount_out(amount_in, reserve_in, reserve_out).unwrap();
 
         // The formula prices 99.7 input units and rounds the final output down to 90.
         assert_eq!(result, 90);

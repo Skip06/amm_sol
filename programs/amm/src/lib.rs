@@ -1,7 +1,7 @@
-pub mod math;
 pub mod constants;
 pub mod error;
 pub mod instructions;
+pub mod math;
 pub mod state;
 
 use anchor_lang::prelude::*;
@@ -22,7 +22,12 @@ pub mod amm {
         initialize_pool(ctx)
     }
 
-    pub fn add_liquidity(ctx: Context<AddLiquidity>, amount_a: u64, amount_b: u64, min_lp_out: u64) -> Result<()>{
+    pub fn add_liquidity(
+        ctx: Context<AddLiquidity>,
+        amount_a: u64,
+        amount_b: u64,
+        min_lp_out: u64,
+    ) -> Result<()> {
         add_liquidity_handle(ctx, amount_a, amount_b, min_lp_out)
     }
 
@@ -35,7 +40,7 @@ pub mod amm {
         remove_liquidity_handle(ctx, lp_amount, min_a_out, min_b_out)
     }
 
-    pub fn swap(ctx: Context<Swap>, amount_in:u64, min_out: u64, is_a_to_b: bool ) -> Result<()>{
-        swap_handle(ctx, amount_in, min_out, is_a_to_b) 
+    pub fn swap(ctx: Context<Swap>, amount_in: u64, min_out: u64, is_a_to_b: bool) -> Result<()> {
+        swap_handle(ctx, amount_in, min_out, is_a_to_b)
     }
 }
