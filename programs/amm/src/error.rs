@@ -16,4 +16,10 @@ pub enum ErrorCode {
     InsufficientLiquidity,
     #[msg("Swap output rounds down to zero")]
     ZeroSwapOutput,
+    #[msg("Pool mints must be distinct")]
+    IdenticalPoolMints,
+    #[msg("Pool mints must be ordered by ascending public key bytes")]
+    NonCanonicalMintOrder,
+    #[msg("A pool already exists for this pair in the legacy mint order")]
+    LegacyPoolExists,
 }

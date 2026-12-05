@@ -2,7 +2,7 @@ use {
     anchor_lang::{
         prelude::Pubkey,
         solana_program::instruction::Instruction,
-        AccountDeserialize, InstructionData, ToAccountMetas,
+        AccountDeserialize, InstructionData, Space, ToAccountMetas,
     },
     amm::state::PoolState,
     litesvm::LiteSVM,
@@ -59,7 +59,9 @@ fn setup() -> (LiteSVM, Keypair, Pubkey, Pubkey) {
     let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&payer, &mint_a, &mint_b]).unwrap();
     svm.send_transaction(tx).expect("mint creation failed");
 
-    (svm, payer, mint_a.pubkey(), mint_b.pubkey())
+    let mut mints = [mint_a.pubkey(), mint_b.pubkey()];
+    mints.sort_unstable_by_key(|mint| mint.to_bytes());
+    (svm, payer, mints[0], mints[1])
 }
 
 /// Signs and sends a single instruction, then expires the blockhash.
@@ -80,6 +82,11 @@ fn initialize_ix(payer: &Keypair, mint_a: Pubkey, mint_b: Pubkey) -> Instruction
     let (vault_a, _) = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &program_id);
     let (vault_b, _) = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &program_id);
 
+    let (reverse_pool_state, _) = Pubkey::find_program_address(
+        &[b"pool", mint_b.as_ref(), mint_a.as_ref()],
+        &program_id,
+    );
+
     Instruction::new_with_bytes(
         program_id,
         &amm::instruction::Initialize {}.data(),
@@ -94,6 +101,7 @@ fn initialize_ix(payer: &Keypair, mint_a: Pubkey, mint_b: Pubkey) -> Instruction
             signer: payer.pubkey(),
             token_program: anchor_spl::token::ID,
             system_program: anchor_lang::solana_program::system_program::ID,
+            reverse_pool_state,
         }
         .to_account_metas(None),
     )
@@ -120,4 +128,40 @@ fn test_initialize() {
     
 }
 
+#[test]
+fn test_initialize_rejects_reversed_and_identical_mints() {
+    let (mut svm, payer, mint_a, mint_b) = setup();
+    for (first, second, error) in [
+        (mint_b, mint_a, "NonCanonicalMintOrder"),
+        (mint_a, mint_a, "IdenticalPoolMints"),
+    ] {
+        let logs = send(&mut svm, &payer, initialize_ix(&payer, first, second)).unwrap_err();
+        assert!(logs.contains(&format!("Error Code: {error}")), "{logs}");
+        let (address, _) = Pubkey::find_program_address(
+            &[b"pool", first.as_ref(), second.as_ref()],
+            &amm::id(),
+        );
+        assert!(svm.get_account(&address).is_none());
+    }
+    send(&mut svm, &payer, initialize_ix(&payer, mint_a, mint_b)).unwrap();
+}
 
+#[test]
+fn test_initialize_rejects_pair_with_legacy_pool() {
+    let (mut svm, payer, mint_a, mint_b) = setup();
+    let (legacy_pool, _) = Pubkey::find_program_address(
+        &[b"pool", mint_b.as_ref(), mint_a.as_ref()],
+        &amm::id(),
+    );
+    let data = vec![0; 8 + PoolState::INIT_SPACE];
+    svm.set_account(legacy_pool, solana_account::Account {
+        lamports: svm.minimum_balance_for_rent_exemption(data.len()),
+        data,
+        owner: amm::id(),
+        executable: false,
+        rent_epoch: 0,
+    }).unwrap();
+
+    let logs = send(&mut svm, &payer, initialize_ix(&payer, mint_a, mint_b)).unwrap_err();
+    assert!(logs.contains("Error Code: LegacyPoolExists"), "{logs}");
+}

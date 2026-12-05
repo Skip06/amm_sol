@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{Token,Mint, TokenAccount};
 use crate::constants::*;
+use crate::error::ErrorCode;
 use crate::state::PoolState;
 
 #[derive(Accounts)]
@@ -60,11 +61,22 @@ pub struct InitializePool<'info> {
     #[account(mut)]
     pub signer: Signer<'info>,
     pub token_program: Program<'info, Token>,
-    pub system_program: Program<'info, System> 
+    pub system_program: Program<'info, System>,
+
+    /// CHECK: Reverse seeds fix the address. Only ownership is needed to detect a legacy pool.
+    #[account(
+        seeds = [POOL_SEED, token_b_mint.key().as_ref(), token_a_mint.key().as_ref()],
+        bump,
+    )]
+    pub reverse_pool_state: UncheckedAccount<'info>,
 }
 
 pub fn initialize_pool(ctx: Context<InitializePool>) -> Result<()> {
-    msg!("Greetings from: {:?}", ctx.program_id);
+    let mint_a = ctx.accounts.token_a_mint.key();
+    let mint_b = ctx.accounts.token_b_mint.key();
+    require!(mint_a != mint_b, ErrorCode::IdenticalPoolMints);
+    require!(mint_a.to_bytes() < mint_b.to_bytes(), ErrorCode::NonCanonicalMintOrder);
+    require_keys_neq!(*ctx.accounts.reverse_pool_state.owner, *ctx.program_id, ErrorCode::LegacyPoolExists);
     let pool_state = &mut ctx.accounts.pool_state;
         pool_state.token_a_mint = ctx.accounts.token_a_mint.key();
         pool_state.token_b_mint = ctx.accounts.token_b_mint.key();

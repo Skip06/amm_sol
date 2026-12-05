@@ -56,7 +56,9 @@ The **Pool Authority PDA** is the legal identity the AMM uses to control all vau
 ## Instructions
 
 ### `initialize`
-Creates a new pool for a token pair.
+Creates a new pool for two distinct mints. Sort the mints by their raw public key bytes in ascending order before deriving the pool PDA. Pass `reverse_pool_state`, derived from the same seeds with the mints reversed, so the program can reject a new pool when a legacy pool already exists for that pair.
+
+To find a pool, check both addresses. Existing pools keep their stored mint order for deposits, swaps, and withdrawals. If both addresses already exist, select the intended pool by address.
 
 - Derives and creates: `pool_state`, `pool_authority_pda`, `lp_mint`, `vault_a`, `vault_b`
 - Seeds for `pool_state`: `["pool", token_a_mint, token_b_mint]`

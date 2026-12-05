@@ -85,7 +85,9 @@ fn setup() -> (LiteSVM, Keypair, Pubkey, Pubkey) {
     let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&payer, &mint_a, &mint_b]).unwrap();
     svm.send_transaction(tx).expect("mint creation failed");
 
-    (svm, payer, mint_a.pubkey(), mint_b.pubkey())
+    let mut mints = [mint_a.pubkey(), mint_b.pubkey()];
+    mints.sort_unstable_by_key(|mint| mint.to_bytes());
+    (svm, payer, mints[0], mints[1])
 }
 
 /// Signs and sends a single instruction, then expires the blockhash.
@@ -106,6 +108,11 @@ fn initialize_ix(payer: &Keypair, mint_a: Pubkey, mint_b: Pubkey) -> Instruction
     let (vault_a, _)   = Pubkey::find_program_address(&[b"vault_a", pool_state.as_ref()], &program_id);
     let (vault_b, _)   = Pubkey::find_program_address(&[b"vault_b", pool_state.as_ref()], &program_id);
 
+    let (reverse_pool_state, _) = Pubkey::find_program_address(
+        &[b"pool", mint_b.as_ref(), mint_a.as_ref()],
+        &program_id,
+    );
+
     Instruction::new_with_bytes(
         program_id,
         &amm::instruction::Initialize {}.data(),
@@ -120,6 +127,7 @@ fn initialize_ix(payer: &Keypair, mint_a: Pubkey, mint_b: Pubkey) -> Instruction
             signer:        payer.pubkey(),
             token_program: anchor_spl::token::ID,
             system_program: anchor_lang::solana_program::system_program::ID,
+            reverse_pool_state,
         }
         .to_account_metas(None),
     )
