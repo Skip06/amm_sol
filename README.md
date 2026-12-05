@@ -33,7 +33,7 @@ This means as you buy Token A, its price rises because the supply in the pool sh
 | **Vault A / Vault B** | SPL Token Accounts (PDAs) | Hold the actual token reserves. Locked under Pool Authority PDA. |
 | **Pool Authority PDA** | Program-Derived Address | Program-controlled identity. Signs CPIs via `invoke_signed`. No private key. |
 | **LP Mint** | SPL Mint (PDA) | Minted to LPs on deposit, burned on withdrawal. Represents pool share. |
-| **Math Module** | Pure Rust functions | `calculate_lp_tokens_to_mint`, `calculate_swap_amount_out` |
+| **Math Module** | Pure Rust functions | `quote_liquidity_deposit`, `calculate_swap_amount_out` |
 
 ### Why a PDA for authority?
 
@@ -64,11 +64,11 @@ Creates a new pool for a token pair.
 - Anyone can call this — pools are permissionless
 
 ### `add_liquidity(amount_a, amount_b, min_lp_out)`
-Deposits tokens into the pool and mints LP tokens to the user.
+Deposits tokens into the pool and mints LP tokens to the user. The amounts are maximums in base units.
 
 **LP calculation:**
 - **When LP supply is zero:** `lp = floor(sqrt((reserve_a + amount_a) * (reserve_b + amount_b)))`. The depositor must contribute both tokens, and any tokens already in the vaults are included in the liquidity backing the initial shares.
-- **Subsequent deposits:** `lp = min(amount_a / reserve_a, amount_b / reserve_b) * lp_supply`
+- **Subsequent deposits:** the program rounds down the LP shares allowed by each maximum and takes the smaller result. It transfers `ceil(lp * reserve / lp_supply)` for each token and leaves any excess in the user’s account. Zero inputs and zero LP output are rejected.
 
 Slippage protection via `min_lp_out` — reverts with `SlippageExceeded` if the LP minted is below the minimum.
 

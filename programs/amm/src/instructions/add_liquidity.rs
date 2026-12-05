@@ -84,14 +84,14 @@ pub struct AddLiquidity<'info>{
 }
 
 pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: u64, min_lp_out: u64) -> Result<()>{
-    let lp_to_mint = crate::math::calculate_lp_tokens_to_mint(
+    let deposit = crate::math::quote_liquidity_deposit(
         amount_a,
         amount_b,
         ctx.accounts.token_a_vault.amount,
         ctx.accounts.token_b_vault.amount,
         ctx.accounts.lp_mint.supply,
     )?;
-    require!(lp_to_mint >= min_lp_out, ErrorCode::SlippageExceeded);
+    require!(deposit.lp_to_mint >= min_lp_out, ErrorCode::SlippageExceeded);
 
     //send token from wallet's ata to vault (cpi to token prog)
     // using transfer_checked and TransferChecked
@@ -106,7 +106,7 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
     let cpi_program = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_program, transfer_ix);
     let decimals = ctx.accounts.token_a_mint.decimals;
-    transfer_checked(cpi_ctx, amount_a, decimals)?;
+    transfer_checked(cpi_ctx, deposit.amount_a, decimals)?;
 
     let transfer_ix = TransferChecked{
         from: ctx.accounts.user_token_b.to_account_info(),
@@ -118,7 +118,7 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
     let cpi_program = ctx.accounts.token_program.key();
     let cpi_ctx = CpiContext::new(cpi_program, transfer_ix);
     let decimals = ctx.accounts.token_b_mint.decimals;
-    transfer_checked(cpi_ctx, amount_b, decimals)?;
+    transfer_checked(cpi_ctx, deposit.amount_b, decimals)?;
 
 
     // now we mint using MintTo and mint_to
@@ -138,7 +138,7 @@ pub fn add_liquidity_handle(ctx: Context<AddLiquidity>, amount_a:u64, amount_b: 
     let cpi_ctx = CpiContext::new(cpi_program, mint_accounts);
         // .with_signer(&[signer_seeds]); if u do like this the temply created arr gets destroyed before mint_to can use it 
 
-    mint_to(cpi_ctx.with_signer(&[signer_seeds]), lp_to_mint)?;
+    mint_to(cpi_ctx.with_signer(&[signer_seeds]), deposit.lp_to_mint)?;
     
     Ok(())
 }
