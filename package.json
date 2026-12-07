@@ -1,11 +1,15 @@
 {
   "license": "ISC",
   "scripts": {
+    "dev": "node scripts/frontend.mjs",
+    "build": "node scripts/frontend.mjs build",
+    "test:frontend": "node app/market.test.js",
     "lint:fix": "prettier */*.js \"*/**/*{.js,.ts}\" -w",
     "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check"
   },
   "dependencies": {
-    "@anchor-lang/core": "^1.0.0"
+    "@anchor-lang/core": "^1.0.0",
+    "@solana/web3.js": "^1.69.1"
   },
   "devDependencies": {
     "chai": "^4.3.4",

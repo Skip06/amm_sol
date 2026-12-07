@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8f7f2" />
+    <meta
+      name="description"
+      content="Current is a Solana AMM for swapping tokens and managing pool liquidity."
+    />
+    <title>Current · Solana AMM</title>
+    <link rel="icon" type="image/svg+xml" href="./assets/current.svg" />
+    <link
+      rel="preload"
+      as="font"
+      href="./assets/RedHatDisplay-Black.otf"
+      type="font/otf"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./ui.js"></script>
+  </head>
+  <body>
+    <svg
+      class="icon-sprite"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <symbol id="i-current" viewBox="0 0 32 32">
+        <path
+          d="M4 19.5c4.5 0 4.5-7 9-7s4.5 7 9 7c2.8 0 3.8-2.7 5.5-4.7M4 25c4.5 0 4.5-7 9-7s4.5 7 9 7c2.8 0 3.8-2.7 5.5-4.7"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.6"
+          stroke-linecap="round"
+        />
+        <circle cx="21.8" cy="8.2" r="2.5" fill="currentColor" />
+      </symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24">
+        <path
+          d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V7m18 7h-5m1 0h.01"
+        />
+      </symbol>
+      <symbol id="i-caret" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24">
+        <path d="M12 5v14m-6-6 6 6 6-6" />
+      </symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24">
+        <path d="M4 12h15m-6-6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 17 17 7M7 7h10v10" />
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 7h4m4 0h8M4 17h9m4 0h3" />
+        <circle cx="10" cy="7" r="2" />
+        <circle cx="15" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-sol" viewBox="0 0 24 24">
+        <path
+          d="M7 6h12l-2 2.5H5L7 6Zm-2 5h12l2 2.5H7L5 11Zm2 5h12l-2 2.5H5L7 16Z"
+          fill="currentColor"
+          stroke="none"
+        />
+      </symbol>
+      <symbol id="i-usdc" viewBox="0 0 24 24">
+        <path
+          d="M9 16.4c.8.7 1.8 1 3 .9 1.6 0 2.6-.8 2.6-2 0-2.9-5.2-1.7-5.2-4.6 0-1.1 1-2 2.5-2 1 0 1.8.3 2.5.8M12 7v2m0 8v2M7.5 7.7a6 6 0 0 0 0 8.6m9-8.6a6 6 0 0 1 0 8.6"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-width="1.3"
+        />
+      </symbol>
+    </svg>
+
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="page-width site-header">
+      <a class="brand" href="#swap" aria-label="Current home">
+        <span class="brand-icon"
+          ><svg aria-hidden="true"><use href="#i-current"></use></svg
+        ></span>
+        <span>Current<span class="brand-dot">.</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#swap" data-route="swap" aria-current="page">Swap</a>
+        <a href="#liquidity" data-route="liquidity">Liquidity</a>
+      </nav>
+      <button
+        class="wallet-button"
+        type="button"
+        id="wallet-button"
+        data-dialog="connection"
+      >
+        <svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>
+        <span id="wallet-label">Connect wallet</span>
+      </button>
+    </header>
+
+    <main id="main" class="page-width">
+      <section class="stage" aria-labelledby="page-title">
+        <img
+          class="stage-art"
+          src="./assets/current-valley.webp"
+          alt=""
+          width="1536"
+          height="1024"
+          fetchpriority="high"
+        />
+        <div class="stage-copy">
+          <button
+            id="mode-button"
+            class="mode-button"
+            type="button"
+            data-dialog="connection"
+          >
+            <span class="mode-indicator" aria-hidden="true"></span>
+            <span id="mode-label">Demo mode</span>
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-caret"></use>
+            </svg>
+          </button>
+          <h1 id="page-title">
+            <span id="title-first">Swap tokens.</span><br /><span
+              id="title-second"
+              >Set your terms</span
+            ><span class="title-period">.</span>
+          </h1>
+          <p id="page-description">
+            Trade directly from a Solana liquidity pool.<br
+              class="desktop-break"
+            />
+            See your rate and minimum output before you swap.
+          </p>
+        </div>
+
+        <section
+          id="workbench"
+          class="workbench"
+          aria-labelledby="workbench-title"
+        >
+          <div class="workbench-header">
+            <h2 id="workbench-title">Swap</h2>
+            <button
+              class="icon-button settings-button"
+              type="button"
+              data-dialog="settings"
+              aria-label="Slippage settings"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-settings"></use>
+              </svg>
+            </button>
+          </div>
+
+          <div id="liquidity-modes" class="liquidity-modes" hidden>
+            <input
+              type="radio"
+              name="liquidity-mode"
+              id="deposit-mode"
+              value="deposit"
+              checked
+            />
+            <label for="deposit-mode">Add</label>
+            <input
+              type="radio"
+              name="liquidity-mode"
+              id="withdraw-mode"
+              value="withdraw"
+            />
+            <label for="withdraw-mode">Remove</label>
+          </div>
+
+          <form id="market-form" novalidate>
+            <div class="amount-stack">
+              <div class="amount-panel" id="first-panel">
+                <label id="first-label" for="first-amount">You pay</label>
+                <div class="amount-line">
+                  <input
+                    id="first-amount"
+                    name="amount"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="0"
+                    value="1"
+                    maxlength="32"
+                    aria-describedby="first-balance form-error"
+                  />
+                  <span id="first-token" class="token-chip"></span>
+                </div>
+                <div class="amount-balance">
+                  <span id="first-balance"></span>
+                  <button
+                    class="max-button"
+                    type="button"
+                    id="first-max"
+                    hidden
+                  >
+                    Max
+                  </button>
+                </div>
+              </div>
+
+              <button
+                id="reverse"
+                class="icon-button direction-button"
+                type="button"
+                aria-label="Reverse swap direction"
+              >
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-arrow-down"></use>
+                </svg>
+              </button>
+
+              <div
+                class="amount-panel amount-panel-secondary"
+                id="second-panel"
+              >
+                <span id="second-output-label">You receive</span>
+                <label id="second-label" for="second-amount" hidden
+                  >Second token maximum</label
+                >
+                <div class="amount-line">
+                  <output
+                    id="second-output"
+                    for="first-amount second-amount"
+                    aria-labelledby="second-output-label"
+                    >0</output
+                  >
+                  <input
+                    id="second-amount"
+                    name="secondAmount"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="0"
+                    maxlength="32"
+                    aria-describedby="second-balance form-error"
+                    hidden
+                  />
+                  <span id="second-token" class="token-chip"></span>
+                </div>
+                <div class="amount-balance">
+                  <span id="second-balance"></span>
+                  <button
+                    class="max-button"
+                    type="button"
+                    id="second-max"
+                    hidden
+                  >
+                    Max
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div id="quote-meta" class="quote-meta">
+              <span id="quote-primary"></span>
+              <span id="quote-secondary"></span>
+            </div>
+            <p
+              id="form-error"
+              class="feedback feedback-error"
+              role="alert"
+              hidden
+            ></p>
+            <button class="primary-button" type="submit" id="trade-button">
+              <span id="trade-label">Swap in demo</span>
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-arrow-right"></use>
+              </svg>
+            </button>
+            <p
+              id="form-status"
+              class="feedback feedback-status"
+              role="status"
+              hidden
+            ></p>
+            <a
+              id="transaction-link"
+              class="transaction-link"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+              >View transaction
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-arrow-up-right"></use></svg
+            ></a>
+          </form>
+        </section>
+      </section>
+
+      <section class="pool-strip" aria-label="Current pool details">
+        <div class="pool-identity">
+          <div
+            class="pool-token-pair"
+            id="pool-token-pair"
+            aria-hidden="true"
+          ></div>
+          <div>
+            <div class="metric-label">Active pool</div>
+            <div class="pool-name" id="pool-name">SOL / USDC</div>
+          </div>
+        </div>
+        <div class="pool-metric">
+          <div class="metric-label" id="reserve-a-title">SOL reserves</div>
+          <div class="metric-value" id="reserve-a">8,400</div>
+        </div>
+        <div class="pool-metric">
+          <div class="metric-label" id="reserve-b-title">USDC reserves</div>
+          <div class="metric-value" id="reserve-b">1,260,000</div>
+        </div>
+        <div class="pool-metric pool-fee">
+          <div class="metric-label">Swap fee</div>
+          <div class="metric-value">0.30%</div>
+        </div>
+        <button class="pool-button" type="button" data-dialog="connection">
+          Change pool
+          <svg class="icon" aria-hidden="true">
+            <use href="#i-arrow-up-right"></use>
+          </svg>
+        </button>
+      </section>
+    </main>
+
+    <footer class="page-width site-footer">
+      <p>Current is an open-source Solana AMM.</p>
+      <a
+        href="https://github.com/Skip06/amm_sol"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Source code
+        <svg class="icon" aria-hidden="true">
+          <use href="#i-arrow-up-right"></use></svg
+      ></a>
+    </footer>
+
+    <dialog id="connection-dialog" aria-labelledby="connection-title">
+      <form id="connection-form" novalidate>
+        <div class="dialog-header">
+          <h2 id="connection-title">Choose a pool</h2>
+          <button
+            class="icon-button"
+            type="button"
+            data-close
+            aria-label="Close pool dialog"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-close"></use>
+            </svg>
+          </button>
+        </div>
+        <p class="dialog-description">
+          Use an existing Solana pool or practice with demo balances.
+        </p>
+        <details id="mint-details" class="mint-details" hidden>
+          <summary>Current pool and mint addresses</summary>
+          <dl>
+            <div>
+              <dt>Pool</dt>
+              <dd id="active-pool-address"></dd>
+            </div>
+            <div>
+              <dt>Token A mint</dt>
+              <dd id="mint-a-address"></dd>
+            </div>
+            <div>
+              <dt>Token B mint</dt>
+              <dd id="mint-b-address"></dd>
+            </div>
+            <div>
+              <dt>LP token mint</dt>
+              <dd id="mint-lp-address"></dd>
+            </div>
+          </dl>
+        </details>
+        <label class="dialog-field" for="network">
+          Network
+          <select id="network" name="network">
+            <option value="demo">Demo</option>
+            <option value="devnet">Solana devnet</option>
+            <option value="localnet">Local validator</option>
+          </select>
+        </label>
+        <label
+          class="dialog-field"
+          id="pool-address-field"
+          for="pool-address"
+          hidden
+        >
+          Pool address
+          <input
+            id="pool-address"
+            name="address"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            maxlength="44"
+            placeholder="Paste a pool address"
+          />
+        </label>
+        <p
+          id="connection-message"
+          class="feedback feedback-error"
+          role="alert"
+          hidden
+        ></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" id="load-pool" type="button" hidden>
+            View pool
+          </button>
+          <button class="primary-button" id="connect-wallet" type="submit">
+            Use demo pool
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+      <form id="settings-form" novalidate>
+        <div class="dialog-header">
+          <h2 id="settings-title">Slippage tolerance</h2>
+          <button
+            class="icon-button"
+            type="button"
+            data-close
+            aria-label="Close slippage settings"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-close"></use>
+            </svg>
+          </button>
+        </div>
+        <p class="dialog-description">
+          A transaction cancels if its output drops below your minimum.
+        </p>
+        <div class="slippage-presets" aria-label="Slippage presets">
+          <input
+            id="slippage-01"
+            type="radio"
+            name="preset"
+            value="0.1"
+          /><label for="slippage-01">0.1%</label>
+          <input
+            id="slippage-05"
+            type="radio"
+            name="preset"
+            value="0.5"
+            checked
+          /><label for="slippage-05">0.5%</label>
+          <input id="slippage-1" type="radio" name="preset" value="1" /><label
+            for="slippage-1"
+            >1%</label
+          >
+        </div>
+        <label class="dialog-field" for="slippage-value">
+          Custom slippage (%)
+          <input
+            id="slippage-value"
+            name="slippage"
+            inputmode="decimal"
+            autocomplete="off"
+            value="0.5"
+            maxlength="5"
+          />
+        </label>
+        <p
+          id="settings-message"
+          class="feedback feedback-error"
+          role="alert"
+          hidden
+        ></p>
+        <div class="dialog-actions">
+          <button class="primary-button" type="submit">Save tolerance</button>
+        </div>
+      </form>
+    </dialog>
+
+    <template id="token-mark">
+      <span class="token-mark" aria-hidden="true"
+        ><svg><use></use></svg
+      ></span>
+    </template>
+  </body>
+</html>

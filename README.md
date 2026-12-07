@@ -2,6 +2,14 @@
 
 A constant-product AMM (like Uniswap v2) built on Solana using the [Anchor](https://www.anchor-lang.com/) framework. Supports permissionless pool creation, liquidity provision, and token swapping entirely on-chain.
 
+## Web app
+
+Install the project’s JavaScript dependencies with `yarn install --frozen-lockfile` and start the frontend with `npm run dev`. Open [Current at localhost](http://127.0.0.1:5173/). The demo starts with sample tokens and lets you swap, deposit, and withdraw without a wallet. Reload to start over.
+
+For a real transaction, choose Devnet or Localnet in the wallet dialog, enter an existing pool’s address, and connect a compatible injected Solana wallet. The pool must belong to this AMM program. The connected account needs the pool’s SPL tokens and SOL for fees. Localnet expects a validator on port 8899. The interface reads associated token accounts and creates missing receiving accounts at the signer’s expense. See the [devnet demo script](scripts/devnet-demo.mts) for pool creation and funding.
+
+Run `npm run build` to create the static site in `dist/`, and `npm run test:frontend` to check the frontend quote and transaction logic. See [the design specification](app/DESIGN.md) for the reference analysis and visual system.
+
 ![Architecture](./arch.png)
 
 
